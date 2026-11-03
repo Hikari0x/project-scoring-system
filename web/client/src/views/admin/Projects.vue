@@ -1,0 +1,539 @@
+<template>
+  <AppLayout :menus="menus">
+    <div class="page-title">项目管理</div>
+
+    <div class="toolbar">
+      <button class="btn btn-primary" @click="openImport">添加 Git 项目</button>
+      <span class="text-muted hint">仅管理员可添加 Git 项目；管理员与用户均可运行沙箱测试</span>
+    </div>
+
+    <div class="card">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>项目名</th>
+            <th>描述</th>
+            <th>状态</th>
+            <th class="num">评分人数</th>
+            <th class="num">最终成绩 F</th>
+            <th class="num">评测分</th>
+            <th>沙箱</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="p in store.projects" :key="p.id">
+            <tr>
+              <td>
+                {{ p.title }}
+                <span v-if="p.builtin" class="badge">内置</span>
+              </td>
+              <td class="text-muted desc-cell">{{ p.description }}</td>
+              <td>
+                <div><StatusTag :status="p.status" /></div>
+                <div v-if="p.status === 'SCORING' && p.scoringDeadline" class="deadline-hint">截止 {{ fmtDeadline(p.scoringDeadline) }}</div>
+              </td>
+              <td class="num">{{ p.n }}</td>
+              <td class="num mono">{{ fmtF(p.F) }}</td>
+              <td class="num mono">{{ p.reviewScore == null ? '—' : p.reviewScore.toFixed(1) }}</td>
+              <td>
+                <div><StatusTag :status="p.runStatus" /></div>
+                <div v-if="p.runStatus === 'RUNNING' && p.runPort" class="sandbox-link">
+                  <a class="link" :href="runUrl(p.id)" target="_blank" rel="noopener">打开沙箱</a>
+                </div>
+              </td>
+              <td class="ops">
+                <!-- 内部评测 -->
+                <button
+                  v-if="p.status === 'IMPORTED' || p.status === 'IN_REVIEW'"
+                  class="btn btn-ghost"
+                  @click="openReview(p)"
+                >内部评测</button>
+                <!-- 开启/关闭评分（开关可来回切换：开启后关闭，关闭后仍可重新开启） -->
+                <button
+                  v-else-if="p.status === 'PENDING' || p.status === 'FINISHED'"
+                  class="btn btn-ghost"
+                  @click="onOpen(p)"
+                >{{ p.status === 'FINISHED' ? '重新开启' : '开启评分' }}</button>
+                <button
+                  v-else-if="p.status === 'SCORING'"
+                  class="btn btn-danger"
+                  @click="onClose(p)"
+                >关闭评分</button>
+                <!-- 管理员参与评分（评分中项目，管理员评分计入 F） -->
+                <button
+                  v-if="p.status === 'SCORING'"
+                  class="btn btn-ghost"
+                  @click="toggleScorePanel(p)"
+                >{{ scorePanelOpen[p.id] ? '收起评分' : '参与评分' }}</button>
+                <!-- 沙箱运行/回收 -->
+                <button
+                  v-if="canRun(p)"
+                  class="btn btn-ghost"
+                  :disabled="p.runStatus === 'STARTING'"
+                  @click="onRun(p)"
+                >{{ p.runStatus === 'STARTING' ? '启动中…' : '运行测试' }}</button>
+                <button
+                  v-if="p.runStatus === 'RUNNING' || p.runStatus === 'STARTING'"
+                  class="btn btn-ghost"
+                  @click="onStop(p)"
+                >回收环境</button>
+              </td>
+            </tr>
+            <!-- 管理员参与评分展开区 -->
+            <tr v-if="scorePanelOpen[p.id]">
+              <td colspan="8">
+                <div class="score-box">
+                  <div class="score-title">参与评分：{{ p.title }}（管理员评分与其他评委一致，计入 F）</div>
+                  <div v-if="scoreLoading[p.id]" class="text-muted">加载中…</div>
+                  <template v-else>
+                    <div v-for="item in p.templateItems" :key="item.id" class="dim-row">
+                      <span class="dim-name">{{ item.dimensionName }}<span class="text-muted">（权重 {{ item.weight }}%）</span></span>
+                      <input
+                        v-model.number="scoreForm[p.id][item.id]"
+                        type="number"
+                        class="input dim-input"
+                        min="0"
+                        max="100"
+                        placeholder="0~100"
+                      />
+                    </div>
+                    <div class="score-actions">
+                      <span v-if="store.myScoreOf(p.id) != null" class="text-muted">
+                        已打分：{{ store.myScoreOf(p.id).toFixed(1) }} 分（提交可更新）
+                      </span>
+                      <button
+                        class="btn btn-primary"
+                        :disabled="scoreSubmitting[p.id]"
+                        @click="doScore(p)"
+                      >{{ store.myScoreOf(p.id) != null ? '更新打分' : '提交打分' }}</button>
+                    </div>
+                  </template>
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+      <EmptyState v-if="!store.projects.length" text="暂无项目" />
+    </div>
+
+    <!-- 添加 Git 项目弹窗 -->
+    <div class="modal-mask" v-if="showImport" @click.self="showImport = false">
+      <div class="modal-card wide">
+        <div class="modal-title">添加 Git 项目（仅管理员）</div>
+        <div class="field">
+          <label>Git 仓库地址 *</label>
+          <input v-model.trim="importForm.repoUrl" class="input" placeholder="https://github.com/xxx/yyy.git 或 git@… 或本地路径" />
+        </div>
+        <div class="field">
+          <label>项目标题 *</label>
+          <input v-model.trim="importForm.title" class="input" placeholder="项目名" />
+        </div>
+        <div class="field">
+          <label>项目描述 *</label>
+          <textarea v-model.trim="importForm.description" class="input" rows="2" placeholder="项目简介/要求"></textarea>
+        </div>
+        <div class="field">
+          <label>评分模板 *</label>
+          <select v-model.number="importForm.templateId" class="input" @change="onTemplateChange">
+            <option :value="null" disabled>请选择模板</option>
+            <option v-for="t in store.templates" :key="t.id" :value="t.id">
+              {{ t.name }}（{{ t.items.map((i) => `${i.dimensionName} ${i.weight}%`).join('、') }}）
+            </option>
+          </select>
+        </div>
+        <div class="field" v-if="selectedTemplate">
+          <label>维度权重（默认用模板权重；可微调，合计必须 100%）</label>
+          <div class="weight-grid">
+            <div v-for="item in selectedTemplate.items" :key="item.id" class="weight-row">
+              <span class="weight-name">{{ item.dimensionName }}</span>
+              <input v-model.number="weightForm[item.id]" type="number" class="input weight-input" min="0" max="100" />
+              <span class="text-muted">%</span>
+            </div>
+          </div>
+          <div class="text-muted weight-sum">权重合计：{{ weightSum }}%</div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" @click="showImport = false">取消</button>
+          <button class="btn btn-primary" :disabled="importing" @click="doImport">
+            {{ importing ? '克隆中…' : '导入' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 内部评测弹窗 -->
+    <div class="modal-mask" v-if="reviewing" @click.self="reviewing = null">
+      <div class="modal-card wide">
+        <div class="modal-title">内部评测：{{ reviewing.title }}</div>
+        <div class="text-muted" style="margin-bottom:10px;font-size:13px">
+          管理员按模板逐维度打分（0~100），加权总分 ≥60 发布到测试列表，&lt;60 驳回可重评。评测分仅管理员可见，不计入最终成绩。
+        </div>
+        <div v-for="item in reviewing.templateItems" :key="item.id" class="review-row">
+          <span class="review-name">{{ item.dimensionName }}（权重 {{ item.weight }}%）</span>
+          <input
+            v-model.number="reviewForm[item.id]"
+            type="number"
+            class="input score-input"
+            min="0"
+            max="100"
+            placeholder="0~100"
+          />
+        </div>
+        <div class="field" style="margin-top:12px">
+          <label>评测意见（驳回时建议填写）</label>
+          <textarea v-model.trim="reviewNote" class="input" rows="2" placeholder="选填"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" @click="reviewing = null">取消</button>
+          <button class="btn btn-primary" :disabled="reviewing" @click="doReview">提交评测</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 开启评分弹窗：读取当前时间 + 截止方式二选一（限时/不限时），确认后开启 -->
+    <div class="modal-mask" v-if="opening" @click.self="opening = null">
+      <div class="modal-card">
+        <div class="modal-title">开启评分：{{ opening.title }}</div>
+        <div class="field">
+          <label>当前时间（系统读取）</label>
+          <input class="input" :value="nowText" disabled />
+        </div>
+        <div class="field">
+          <label>截止方式（二选一）</label>
+          <div class="mode-row">
+            <label class="radio-line">
+              <input type="radio" value="deadline" v-model="openForm.mode" />
+              限时（设置截止时间，到期自动结束）
+            </label>
+            <label class="radio-line">
+              <input type="radio" value="unlimited" v-model="openForm.mode" />
+              不限时（持续评分，手动关闭才结束）
+            </label>
+          </div>
+        </div>
+        <div class="field" v-if="openForm.mode === 'deadline'">
+          <label>评分截止时间 *</label>
+          <input v-model="openForm.deadline" type="datetime-local" class="input" />
+          <div class="text-muted" style="font-size:12px;margin-top:4px">
+            截止时间到达后评分自动结束（F 冻结并公布）；结束前管理员也可随时手动关闭。
+          </div>
+        </div>
+        <div v-else class="text-muted" style="margin-bottom:12px;font-size:13px">
+          不限时：评分持续进行，由管理员点击「关闭评分」结束。
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" @click="opening = null">取消</button>
+          <button class="btn btn-primary" @click="doOpen">确认开启</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 回收确认 -->
+    <ConfirmDialog
+      v-if="stopping"
+      title="回收沙箱环境"
+      :content="`确定回收「${stopping.title}」的沙箱环境吗？运行进程将被结束；内置项目的一次性数据库会重置。`"
+      ok-text="确认回收"
+      @confirm="doStop"
+      @cancel="stopping = null"
+    />
+
+    <!-- 关闭评分确认 -->
+    <ConfirmDialog
+      v-if="closing"
+      title="关闭评分"
+      :content="`确定关闭「${closing.title}」的评分吗？关闭后 F 将冻结并公布，同时计算每位评委的准确度，且不可再打分。`"
+      ok-text="确认关闭"
+      @confirm="doClose"
+      @cancel="closing = null"
+    />
+  </AppLayout>
+</template>
+
+<script setup>
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import AppLayout from '../../components/AppLayout.vue'
+import StatusTag from '../../components/StatusTag.vue'
+import EmptyState from '../../components/EmptyState.vue'
+import ConfirmDialog from '../../components/ConfirmDialog.vue'
+import { useDataStore } from '../../store/data.js'
+import { toast } from '../../utils/toast.js'
+
+const menus = [
+  { label: '项目管理', path: '/admin/projects' },
+  { label: '项目结果', path: '/admin/result' },
+  { label: '全员得分', path: '/admin/users' },
+  { label: '管理员账号', path: '/admin/admins' },
+]
+
+const store = useDataStore()
+
+const showImport = ref(false)
+const importing = ref(false)
+const importForm = reactive({ repoUrl: '', title: '', description: '', templateId: null })
+const weightForm = reactive({}) // templateItemId -> weight
+
+const reviewing = ref(null) // Project
+const reviewForm = reactive({}) // projectTemplateItemId -> value
+const reviewNote = ref('')
+
+const stopping = ref(null) // {id, title}
+
+// 管理员参与评分（评分中项目）：展开打分表单，提交 POST /api/scores（计入 F）
+const scorePanelOpen = reactive({})
+const scoreForm = reactive({}) // {projectId: {projectTemplateItemId: value}}
+const scoreLoading = reactive({})
+const scoreSubmitting = reactive({})
+
+onMounted(async () => {
+  if (!store.loaded) await store.load()
+  // 与用户端实时同步：每 10s 轮询项目状态（管理员开关评分、截止时间自动结束）
+  pollTimer = setInterval(() => {
+    if (!store.loaded) return
+    store.refresh().catch(() => {})
+  }, 10000)
+})
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer)
+})
+let pollTimer = null
+
+const selectedTemplate = computed(() =>
+  store.templates.find((t) => t.id === importForm.templateId) || null,
+)
+const weightSum = computed(() => {
+  if (!selectedTemplate.value) return 0
+  return selectedTemplate.value.items.reduce((a, item) => a + (weightForm[item.id] || 0), 0)
+})
+
+const fmtF = (f) => (f == null ? '保密中' : f.toFixed(1))
+const runUrl = (id) => `/api/projects/${id}/run/`
+const canRun = (p) =>
+  p.status === 'PENDING' || p.status === 'SCORING' || p.status === 'FINISHED' || p.builtin
+
+function openImport() {
+  importForm.repoUrl = ''
+  importForm.title = ''
+  importForm.description = ''
+  importForm.templateId = null
+  Object.keys(weightForm).forEach((k) => delete weightForm[k])
+  showImport.value = true
+}
+function onTemplateChange() {
+  Object.keys(weightForm).forEach((k) => delete weightForm[k])
+  if (selectedTemplate.value) {
+    selectedTemplate.value.items.forEach((item) => {
+      weightForm[item.id] = item.weight
+    })
+  }
+}
+async function doImport() {
+  if (!importForm.repoUrl || !importForm.title || !importForm.description) {
+    toast('仓库地址、标题与描述必填', 'error')
+    return
+  }
+  if (!importForm.templateId) {
+    toast('请选择评分模板', 'error')
+    return
+  }
+  const custom = selectedTemplate.value.items.some((item) => weightForm[item.id] !== item.weight)
+  const weights = custom
+    ? selectedTemplate.value.items.map((item) => ({
+        templateItemId: item.id,
+        weight: weightForm[item.id],
+      }))
+    : null
+  if (custom && weightSum.value !== 100) {
+    toast(`权重合计必须等于 100%（当前 ${weightSum.value}%）`, 'error')
+    return
+  }
+  importing.value = true
+  try {
+    const p = await store.importProject({
+      repoUrl: importForm.repoUrl,
+      title: importForm.title,
+      description: importForm.description,
+      templateId: importForm.templateId,
+      weights,
+    })
+    toast(`导入成功（技术栈已识别：${p.runCommand}）`)
+    showImport.value = false
+  } catch (e) {
+    toast(e.message || '导入失败', 'error')
+  } finally {
+    importing.value = false
+  }
+}
+
+function openReview(p) {
+  reviewing.value = p
+  reviewNote.value = p.reviewNote || ''
+  Object.keys(reviewForm).forEach((k) => delete reviewForm[k])
+  p.templateItems.forEach((item) => {
+    reviewForm[item.id] = null
+  })
+}
+async function doReview() {
+  const p = reviewing.value
+  const items = p.templateItems.map((item) => ({
+    projectTemplateItemId: item.id,
+    value: reviewForm[item.id],
+  }))
+  if (items.some((it) => it.value == null || it.value < 0 || it.value > 100)) {
+    toast('每个维度都需在 0~100 之间打分', 'error')
+    return
+  }
+  try {
+    const updated = await store.reviewProject(p.id, items, reviewNote.value)
+    toast(updated.status === 'PENDING' ? '评测通过，已发布到测试列表' : '评测未达标，已驳回（可重评）')
+    reviewing.value = null
+  } catch (e) {
+    toast(e.message || '评测失败', 'error')
+  }
+}
+
+async function onOpen(p) {
+  opening.value = p
+  openForm.mode = 'deadline'
+  openForm.deadline = ''
+}
+const opening = ref(null) // Project
+const openForm = reactive({ mode: 'deadline', deadline: '' })
+const nowText = computed(() => {
+  const d = new Date()
+  const p2 = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`
+})
+async function doOpen() {
+  const p = opening.value
+  let deadline = null
+  if (openForm.mode === 'deadline') {
+    if (!openForm.deadline) {
+      toast('请设置评分截止时间', 'error')
+      return
+    }
+    if (new Date(openForm.deadline) <= new Date()) {
+      toast('截止时间必须晚于当前时间', 'error')
+      return
+    }
+    deadline = openForm.deadline
+  }
+  try {
+    await store.openScoring(p.id, deadline)
+    toast(deadline ? '已开启评分，截止 ' + deadline.replace('T', ' ') : '已开启评分（不限时）')
+    opening.value = null
+  } catch (e) {
+    toast(e.message || '开启失败', 'error')
+  }
+}
+const fmtDeadline = (s) => (s ? String(s).replace('T', ' ') : '')
+function onClose(p) {
+  closing.value = { id: p.id, title: p.title }
+}
+const closing = ref(null)
+async function doClose() {
+  await store.closeScoring(closing.value.id)
+  closing.value = null
+  toast('已关闭评分，F 已冻结并计算用户准确度')
+}
+
+async function onRun(p) {
+  try {
+    const updated = await store.runProject(p.id)
+    toast(
+      updated.runStatus === 'RUNNING'
+        ? '沙箱已启动，可点击“打开沙箱”进入项目'
+        : '沙箱启动中，请稍后刷新',
+    )
+  } catch (e) {
+    toast(e.message || '启动失败', 'error')
+  }
+}
+function onStop(p) {
+  stopping.value = { id: p.id, title: p.title }
+}
+async function doStop() {
+  await store.stopProject(stopping.value.id)
+  stopping.value = null
+  toast('沙箱已回收')
+}
+
+// ---------- 管理员参与评分 ----------
+async function toggleScorePanel(p) {
+  const open = !scorePanelOpen[p.id]
+  scorePanelOpen[p.id] = open
+  if (open) await prefillScore(p)
+}
+async function prefillScore(p) {
+  scoreLoading[p.id] = true
+  try {
+    await store.ensureMyScoreOfProject(p.id)
+    const mine = store.myItemsOf(p.id)
+    if (!scoreForm[p.id]) scoreForm[p.id] = {}
+    p.templateItems.forEach((item) => {
+      const found = mine?.find((m) => m.dimensionName === item.dimensionName)
+      scoreForm[p.id][item.id] = found ? found.value : null
+    })
+  } finally {
+    scoreLoading[p.id] = false
+  }
+}
+async function doScore(p) {
+  const items = p.templateItems.map((item) => ({
+    projectTemplateItemId: item.id,
+    value: scoreForm[p.id][item.id],
+  }))
+  if (items.some((it) => it.value == null || it.value < 0 || it.value > 100)) {
+    toast('每个维度都需在 0~100 之间打分', 'error')
+    return
+  }
+  scoreSubmitting[p.id] = true
+  try {
+    await store.submitScore({ projectId: p.id, items })
+    toast('打分成功')
+  } catch (e) {
+    toast(e.message || '提交失败', 'error')
+  } finally {
+    scoreSubmitting[p.id] = false
+  }
+}
+</script>
+
+<style scoped>
+.toolbar { margin-bottom: 14px; display: flex; align-items: center; gap: 12px; }
+.hint { font-size: 13px; }
+.badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px;
+  background: #EDE9FE; color: #6D28D9; font-size: 11px;
+}
+.desc-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops { display: flex; gap: 6px; flex-wrap: wrap; }
+.link { color: var(--primary); text-decoration: none; }
+.sandbox-link { margin-top: 4px; }
+.deadline-hint { font-size: 12px; color: var(--text-light); margin-top: 2px; }
+.modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 999; }
+.modal-card { width: 440px; background: #fff; border-radius: 12px; padding: 20px; max-height: 86vh; overflow: auto; }
+.modal-card.wide { width: 560px; }
+.modal-title { font-size: 16px; font-weight: 600; margin-bottom: 14px; }
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 13px; color: var(--text-light); margin-bottom: 6px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.weight-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+.weight-row { display: flex; align-items: center; gap: 6px; }
+.weight-name { flex: 1; font-size: 13px; }
+.weight-input { width: 80px; }
+.mode-row { display: flex; flex-direction: column; gap: 8px; }
+.radio-line { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.weight-sum { margin-top: 8px; font-size: 12px; }
+.score-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.score-box { margin-top: 6px; padding: 12px 14px; background: #F9FAFB; border-radius: 8px; }
+.score-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.dim-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.dim-name { flex: 1; font-size: 14px; }
+.dim-input { width: 120px; }
+.review-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.review-name { flex: 1; font-size: 13px; }
+.score-input { width: 110px; }
+</style>

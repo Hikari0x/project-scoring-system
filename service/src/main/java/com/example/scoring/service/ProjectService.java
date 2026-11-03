@@ -1,0 +1,220 @@
+package com.example.scoring.service;
+
+import com.example.scoring.algorithm.ScoreCalculator;
+import com.example.scoring.common.BusinessException;
+import com.example.scoring.domain.Project;
+import com.example.scoring.domain.ProjectStatus;
+import com.example.scoring.domain.ProjectTemplateItem;
+import com.example.scoring.domain.Score;
+import com.example.scoring.domain.repository.ProjectRepository;
+import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
+import com.example.scoring.domain.repository.ScoreRepository;
+import com.example.scoring.dto.ProjectView;
+import com.example.scoring.dto.ReviewRequest;
+import com.example.scoring.dto.ScoreItemRequest;
+import com.example.scoring.dto.TemplateItemView;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 项目服务：列表（角色感知 + F 保密）/ 内部评测发布 / 开启评分 / 关闭评分。
+ */
+@Service
+public class ProjectService {
+
+    private final ProjectRepository projectRepository;
+    private final ScoreRepository scoreRepository;
+    private final ProjectTemplateItemRepository projectTemplateItemRepository;
+
+    public ProjectService(ProjectRepository projectRepository,
+                          ScoreRepository scoreRepository,
+                          ProjectTemplateItemRepository projectTemplateItemRepository) {
+        this.projectRepository = projectRepository;
+        this.scoreRepository = scoreRepository;
+        this.projectTemplateItemRepository = projectTemplateItemRepository;
+    }
+
+    /**
+     * 项目列表：
+     * - 普通用户仅见已发布项目（PENDING/SCORING/FINISHED），管理员见全部（含 IMPORTED/IN_REVIEW）；
+     * - F 仅在 FINISHED 后公布，SCORING 中一律 null（保密）；
+     * - reviewScore/reviewNote/runCommand 仅管理员可见。
+     */
+    @Transactional
+    public List<ProjectView> listAll(boolean admin) {
+        expireScoringIfNeeded();
+        return projectRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
+                .filter(p -> admin || isPublished(p.getStatus()))
+                .map(p -> toView(p, admin))
+                .toList();
+    }
+
+    /** 懒到期：评分中且已过截止时间的项目自动结束评分（F 冻结公布）。 */
+    @Transactional
+    public void expireScoringIfNeeded() {
+        LocalDateTime now = LocalDateTime.now();
+        for (Project p : projectRepository.findByStatus(ProjectStatus.SCORING)) {
+            if (p.getScoringDeadline() != null && !p.getScoringDeadline().isAfter(now)) {
+                finishScoring(p, now);
+            }
+        }
+    }
+
+    /** 单项目懒到期（查看/操作入口调用）。 */
+    private void expireIfNeeded(Project p) {
+        if (p.getStatus() == ProjectStatus.SCORING
+                && p.getScoringDeadline() != null
+                && !p.getScoringDeadline().isAfter(LocalDateTime.now())) {
+            finishScoring(p, LocalDateTime.now());
+        }
+    }
+
+    private void finishScoring(Project p, LocalDateTime now) {
+        p.setStatus(ProjectStatus.FINISHED);
+        p.setClosedAt(now);
+        projectRepository.save(p);
+    }
+
+    /** 管理员内部评测：按项目维度快照打分，≥60 发布到测试列表，<60 驳回（可重评）。 */
+    @Transactional
+    public ProjectView review(Long projectId, ReviewRequest request) {
+        Project project = requireProject(projectId);
+        if (project.getStatus() != ProjectStatus.IMPORTED
+                && project.getStatus() != ProjectStatus.IN_REVIEW) {
+            throw new BusinessException(409, "仅「已导入/评测中」项目可提交内部评测");
+        }
+        double total = computeWeightedTotal(project, request.items(), "评测");
+
+        project.setReviewScore(total);
+        project.setReviewNote(request.note() == null ? null : request.note().trim());
+        project.setStatus(total >= 60 ? ProjectStatus.PENDING : ProjectStatus.IMPORTED);
+        return toView(projectRepository.save(project), true);
+    }
+
+    /**
+     * 开启评分：PENDING 或已结束（FINISHED）→ SCORING。
+     * deadline 二选一：非空 = 限时（须未来时间，到期自动结束）；null = 不限时（手动关闭才结束）。
+     * 已结束项目可重新开启（F 重新保密，截止后再次冻结并重算准确度）。
+     */
+    @Transactional
+    public ProjectView openScoring(Long projectId, LocalDateTime deadline) {
+        Project project = requireProject(projectId);
+        expireIfNeeded(project);
+        if (project.getStatus() != ProjectStatus.PENDING
+                && project.getStatus() != ProjectStatus.FINISHED) {
+            throw new BusinessException(409, "仅「待评分/已结束」项目可开启评分");
+        }
+        if (deadline != null && !deadline.isAfter(LocalDateTime.now())) {
+            throw new BusinessException(400, "评分截止时间必须晚于当前时间");
+        }
+        project.setStatus(ProjectStatus.SCORING);
+        project.setScoringDeadline(deadline); // null = 不限时
+        project.setClosedAt(null); // 重新开启时清空上次关闭时间
+        return toView(projectRepository.save(project), true);
+    }
+
+    /** 关闭评分：SCORING → FINISHED，冻结 F，closedAt 落库 */
+    @Transactional
+    public ProjectView closeScoring(Long projectId) {
+        Project project = requireProject(projectId);
+        expireIfNeeded(project);
+        if (project.getStatus() != ProjectStatus.SCORING) {
+            throw new BusinessException(409, "仅「评分中」项目可关闭评分");
+        }
+        finishScoring(project, LocalDateTime.now());
+        return toView(projectRepository.save(project), true);
+    }
+
+    @Transactional(readOnly = true)
+    public ProjectView view(Long projectId, boolean admin) {
+        Project p = requireProject(projectId);
+        expireIfNeeded(p);
+        if (!admin && !isPublished(p.getStatus())) {
+            throw new BusinessException(403, "项目未发布，不可访问");
+        }
+        return toView(p, admin);
+    }
+
+    private Project requireProject(Long id) {
+        return projectRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(404, "项目不存在"));
+    }
+
+    private boolean isPublished(ProjectStatus status) {
+        return status == ProjectStatus.PENDING
+                || status == ProjectStatus.SCORING
+                || status == ProjectStatus.FINISHED;
+    }
+
+    /** 按项目维度快照校验提交并计算加权总分。 */
+    double computeWeightedTotal(Project project, List<ScoreItemRequest> items, String action) {
+        List<ProjectTemplateItem> dims = projectTemplateItemRepository.findByProjectId(project.getId());
+        if (dims.isEmpty()) {
+            throw new BusinessException(400, "项目未配置评分维度");
+        }
+        if (items == null || items.size() != dims.size()) {
+            throw new BusinessException(400, action + "需覆盖全部 " + dims.size() + " 个维度");
+        }
+        Map<Long, Integer> values = new HashMap<>();
+        for (ScoreItemRequest item : items) {
+            if (item.projectTemplateItemId() == null || item.value() == null) {
+                throw new BusinessException(400, "维度 id 与分值不能为空");
+            }
+            if (item.value() < 0 || item.value() > 100) {
+                throw new BusinessException(400, "维度分值需在 0~100 之间");
+            }
+            values.put(item.projectTemplateItemId(), item.value());
+        }
+        List<ScoreCalculator.DimensionScore> ds = new ArrayList<>();
+        for (ProjectTemplateItem d : dims) {
+            Integer v = values.get(d.getId());
+            if (v == null) {
+                throw new BusinessException(400, "维度「" + d.getDimensionName() + "」未打分");
+            }
+            ds.add(new ScoreCalculator.DimensionScore(v, d.getWeight()));
+        }
+        return ScoreCalculator.weightedTotal(ds);
+    }
+
+    ProjectView toView(Project p, boolean admin) {
+        List<Score> scores = scoreRepository.findByProjectId(p.getId());
+        long n = scores.size();
+        Double f = null;
+        if (p.getStatus() == ProjectStatus.FINISHED) {
+            f = ScoreCalculator.finalScore(scores.stream().map(Score::getTotalScore).toList());
+        }
+
+        List<TemplateItemView> templateItems = projectTemplateItemRepository
+                .findByProjectId(p.getId()).stream()
+                .map(i -> new TemplateItemView(i.getId(), i.getDimensionName(), i.getWeight()))
+                .toList();
+
+        return new ProjectView(
+                p.getId(),
+                p.getTitle(),
+                p.getDescription(),
+                p.getRepoUrl(),
+                p.getStatus(),
+                p.getPublisher().getName(),
+                p.getCreatedAt(),
+                p.getClosedAt(),
+                p.getScoringDeadline(),
+                n,
+                f,
+                p.getRunStatus(),
+                p.getRunPort(),
+                p.getTemplate() == null ? null : p.getTemplate().getId(),
+                templateItems,
+                admin ? p.getReviewScore() : null,
+                admin ? p.getReviewNote() : null,
+                admin ? p.getRunCommand() : null,
+                p.isBuiltin());
+    }
+}

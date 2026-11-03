@@ -1,0 +1,42 @@
+server:
+  port: 8180
+
+spring:
+  application:
+    name: project-scoring-system-service
+  datasource:
+    # H2 内嵌文件库：零依赖开箱即用。切换 MySQL 时改为对应 JDBC URL + 驱动 + 账号密码
+    url: jdbc:h2:file:./data/scoring;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    show-sql: false
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+app:
+  jwt:
+    # 生产环境务必通过环境变量注入强随机密钥
+    secret: ${APP_JWT_SECRET:project-scoring-system-demo-secret-key-please-change-in-production-0123456789}
+    expire-minutes: 1440
+  run:
+    # 沙箱运行环境配置：源码目录 / 端口段 / 依赖准备超时 / 健康探测超时
+    data-dir: ${RUN_DATA_DIR:./data/projects}
+    port-min: 18000
+    port-max: 18100
+    prepare-timeout-ms: 300000
+    health-timeout-ms: 120000
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.example.scoring: info

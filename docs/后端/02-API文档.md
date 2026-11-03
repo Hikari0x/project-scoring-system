@@ -1,0 +1,354 @@
+# 项目评分系统 · API 接口文档
+
+| 文档版本 | v1.0 | 编写日期 | 2026-11-03 |
+|---|---|---|---|
+| Base URL | `http://<host>:8180` | 移动端 | 复用全部接口，不新增 |
+| 开发期前端代理 | Vite `/api` → `http://localhost:8180` | Swagger | `http://localhost:8180/swagger-ui.html`（自测用） |
+
+## 0. 通用约定
+
+### 0.1 鉴权
+
+- 除标注「公开」外，所有接口需请求头：`Authorization: Bearer <token>`；
+- token 由 `POST /api/login`、`POST /api/auth/register` 签发，有效期 24h；
+- 未带/失效 token → `401`。
+
+### 0.2 统一响应包裹
+
+```json
+{ "code": 0, "message": "success", "data": { } }
+```
+
+- `code = 0` 成功；非 0 为业务错误码（常用：`400` 参数错误、`401` 未认证、`403` 无权限、`404` 不存在、`409` 状态冲突）；
+- HTTP 状态码与 `code` 一致；业务校验失败时 `data` 为 `null`；
+- 错误示例：`{ "code": 409, "message": "当前项目「评分中」，不可打分", "data": null }`。
+
+### 0.3 数据类型
+
+- `LocalDateTime` 序列化为 `"2026-11-05T18:00:00"`（无时区，本地时区）；
+- 分值一律整数 0~100；总分/F/u 为 1 位小数（HALF_UP）。
+
+---
+
+## 1. 认证
+
+### 1.1 POST /api/login（公开）
+
+登录，签发 JWT。
+
+**请求体**
+
+| 字段 | 类型 | 必填 | 校验 |
+|---|---|---|---|
+| username | string | 是 | ≤20 字符 |
+| password | string | 是 | 4~20 字符 |
+
+```json
+{ "username": "lht", "password": "123456" }
+```
+
+**成功 200**
+
+```json
+{
+  "code": 0, "message": "success",
+  "data": {
+    "token": "eyJhbGciOiJIUzUxMiJ9...",
+    "user": { "id": 1, "username": "lht", "name": "管理员", "role": "ADMIN" }
+  }
+}
+```
+
+**错误**：`400` 账号或密码错误；`401` 账号不存在/密码错误。
+
+### 1.2 POST /api/auth/register（公开）
+
+用户自助注册，**注册即登录**（直接返回 token）。
+
+**请求体**
+
+| 字段 | 类型 | 必填 | 校验 |
+|---|---|---|---|
+| username | string | 是 | ≤20 字符、唯一 |
+| password | string | 是 | 4~20 字符 |
+| name | string | 是 | 展示名，≤50 字符 |
+
+```json
+{ "username": "student01", "password": "1234", "name": "学生一" }
+```
+
+**成功 200**：同 1.1 的 `data`（role 为 `USER`）。
+
+**错误**：`400` 用户名已存在 / 校验不通过。
+
+---
+
+## 2. 项目
+
+### 2.1 GET /api/projects（登录）
+
+项目列表。**F 仅在 FINISHED 公布，其余状态一律 null**；管理员多返回评测分/启动命令/截止时间。
+
+**响应 `data`：`Project[]`**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | long | 项目 id |
+| title / description / repoUrl | string | 标题 / 描述 / Git 地址（内置为 `builtin://library-system`） |
+| status | string | `IMPORTED/IN_REVIEW/PENDING/SCORING/FINISHED` |
+| publisherName | string | 发布管理员账号名 |
+| createdAt / closedAt | datetime? | 创建 / 关闭评分时间（可空） |
+| scoringDeadline | datetime? | 评分截止时间（SCORING 时有值） |
+| n | long | 评分人数 |
+| F | double? | 最终成绩；非 FINISHED 为 null |
+| runStatus | string | `NOT_STARTED/STARTING/RUNNING/STOPPED/FAILED` |
+| runPort | int? | 沙箱端口（RUNNING 时有值） |
+| templateId | long? | 所选模板 id |
+| templateItems | array | 项目维度快照：`{id, dimensionName, weight}` |
+| reviewScore / reviewNote / runCommand | mixed? | **仅管理员可见**；用户端为 null |
+| builtin | boolean | 是否内置项目 |
+
+```json
+{ "code": 0, "message": "success", "data": [ {
+  "id": 1, "title": "交互式图书管理系统（内置测试项目）", "description": "…",
+  "repoUrl": "builtin://library-system", "status": "SCORING",
+  "publisherName": "lht", "createdAt": "2026-11-03T10:00:00",
+  "scoringDeadline": "2026-11-05T18:00:00", "closedAt": null,
+  "n": 0, "F": null, "runStatus": "STOPPED", "runPort": null,
+  "templateId": 1,
+  "templateItems": [ { "id": 11, "dimensionName": "功能完整度", "weight": 30 } ],
+  "reviewScore": 92.0, "reviewNote": null, "runCommand": "java -jar target/…", "builtin": true
+} ] }
+```
+
+### 2.2 POST /api/admin/projects/import（ADMIN）
+
+添加 Git 项目：clone 源码 → 识别技术栈 → 生成维度快照 → 入库（status=IMPORTED）。
+
+**请求体**
+
+| 字段 | 类型 | 必填 | 校验 |
+|---|---|---|---|
+| repoUrl | string | 是 | Git 地址，全局唯一 |
+| title | string | 是 | 项目标题 |
+| description | string | 是 | 项目描述 |
+| templateId | long | 是 | 评分模板 id（见 2.5） |
+| weights | array? | 否 | 权重微调；缺省用模板默认 |
+
+`weights[].templateItemId`（long，模板维度 id）+ `weights[].weight`（int）；非空时必须覆盖**全部**维度且合计 = 100。
+
+```json
+{
+  "repoUrl": "https://github.com/xxx/library.git",
+  "title": "XX 图书管理",
+  "description": "…",
+  "templateId": 1,
+  "weights": [ { "templateItemId": 101, "weight": 35 }, { "templateItemId": 102, "weight": 20 } ]
+}
+```
+
+**成功 200**：`Project`（status=IMPORTED，runCommand 为识别出的启动命令）。
+
+**错误**：`400` clone 失败 / 技术栈无法识别 / 权重合计 ≠ 100 / 仓库地址重复；`409` 校验不通过。
+
+### 2.3 POST /api/admin/projects/{id}/review（ADMIN）
+
+管理员内部评测：按项目维度快照打分，≥60 发布（PENDING），<60 驳回（回 IMPORTED，可重评）。评测分**仅管理员可见、不计入 F**。
+
+**请求体**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| items | array | 是 | 覆盖全部维度快照 |
+| note | string? | 否 | 评测意见（驳回时建议填） |
+
+`items[].projectTemplateItemId`（long）+ `items[].value`（int 0~100）。
+
+```json
+{ "items": [ { "projectTemplateItemId": 11, "value": 95 } ], "note": "功能完整，通过" }
+```
+
+**成功 200**：`Project`（status=PENDING 或 IMPORTED）。
+
+**错误**：`409` 仅「已导入/评测中」可评测；`400` 维度未覆盖/分值越界。
+
+### 2.4 POST /api/projects/{id}/open（ADMIN）
+
+开启评分（`PENDING` 或 `FINISHED` → `SCORING`）。**截止方式二选一**：`deadline` 非空 = 限时（到期自动结束，F 冻结公布）；`deadline` 为 null / 缺省 = 不限时（持续评分，手动关闭才结束）。
+
+**请求体**
+
+| 字段 | 类型 | 必填 | 校验 |
+|---|---|---|---|
+| deadline | datetime? | 否 | 非空时须晚于当前时间；缺省/null = 不限时 |
+
+```json
+{ "deadline": "2026-11-05T18:00:00" }   // 限时
+{ }                                      // 不限时（或 {"deadline": null}）
+```
+
+**成功 200**：`Project`（status=SCORING；scoringDeadline 为 null 表示不限时；closedAt 清空）。
+
+**错误**：`400` 截止时间非空但不晚于当前；`409` 仅「待评分/已结束」可开启。
+
+### 2.5 POST /api/projects/{id}/close（ADMIN）
+
+关闭评分（`SCORING` → `FINISHED`）：F 冻结并公布，重新计算各评委准确度 u。
+
+**请求体**：无。
+
+**成功 200**：`Project`（status=FINISHED、closedAt 落库）。
+
+**错误**：`409` 仅「评分中」可关闭。
+
+### 2.6 POST /api/projects/{id}/run（登录）
+
+启动沙箱。管理员任意项目；普通用户仅已发布（PENDING/SCORING/FINISHED）。
+
+**请求体**：无。**同步返回**（内部等待依赖准备 + 健康探测，最多约 2 分钟）。
+
+**成功 200**：`Project`（runStatus=RUNNING + runPort，或 STARTING）。
+
+**错误**：`403` 用户访问未发布项目；`409` 项目未运行/已运行冲突；`500` 启动失败（看沙箱日志）。
+
+### 2.7 POST /api/projects/{id}/stop（登录）
+
+回收沙箱：杀进程树 + 释放端口；**内置项目额外删除一次性库 data/，下次启动重置初始账号**。
+
+**请求体**：无。
+
+**成功 200**：`Project`（runStatus=STOPPED）。
+
+**错误**：`409` 无运行实例。
+
+### 2.8 GET /api/projects/{id}/run/**（公开*）
+
+反向代理到沙箱实例。**浏览器新窗口直访**（无 token 也可；被测项目有自己的登录）。
+
+- 仅 RUNNING 时转发到 `127.0.0.1:{runPort}/**`；未运行返回 `409`；
+- 透传 HTTP 请求/响应；**WebSocket 本期不支持**。
+
+### 2.9 GET /api/templates（登录）
+
+评分模板列表（含维度与默认权重）。
+
+**响应 `data`**：`[{id, name, items: [{id, dimensionName, weight}]}]`
+
+```json
+{ "code": 0, "message": "success", "data": [ {
+  "id": 1, "name": "通用Web",
+  "items": [ { "id": 101, "dimensionName": "功能完整度", "weight": 30 },
+              { "id": 102, "dimensionName": "界面与交互", "weight": 20 } ]
+} ] }
+```
+
+---
+
+## 3. 评分
+
+### 3.1 POST /api/scores（登录）
+
+提交/更新维度打分（管理员与用户均可，**计入 F**）。仅限 SCORING 项目；同一用户对同一项目唯一，重复提交 = 更新。
+
+**请求体**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| projectId | long | 是 | 项目 id |
+| items | array | 是 | 覆盖项目全部维度快照 |
+
+```json
+{ "projectId": 1, "items": [ { "projectTemplateItemId": 11, "value": 90 } ] }
+```
+
+**成功 200**
+
+```json
+{ "code": 0, "message": "success",
+  "data": { "projectId": 1, "userId": 2, "userName": "student01",
+            "totalScore": 90.0, "items": [ { "dimensionName": "功能完整度", "value": 90 } ],
+            "updatedAt": "2026-11-03T12:00:00" } }
+```
+
+**错误**：`409` 项目非「评分中」不可打分；`400` 维度未覆盖/分值 0~100 越界；`404` 项目不存在。
+
+### 3.2 GET /api/projects/{projectId}/scores（ADMIN）
+
+项目评分明细（项目结果页）：所有评委 + 加权总分 + 各维度分。
+
+**响应 `data`**：`ScoreView[]`（同 3.1 的 data 元素）。
+
+### 3.3 GET /api/projects/{projectId}/my-score（登录）
+
+我在此项目的评分行（打分表单预填用）。未打分返回 `data: null`。
+
+**响应 `data`**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| projectId / title / status | - | 项目信息 |
+| myTotal | double? | 我的加权总分（未打 null） |
+| items | array? | `{dimensionName, value}` |
+| F | double? | 项目最终成绩（非 FINISHED 为 null） |
+| u | double? | 我的准确度（仅 FINISHED 可算） |
+
+---
+
+## 4. 用户与排名
+
+### 4.1 GET /api/users/me/score（登录）
+
+我的得分页：全部历史评分行 + 累计概览。
+
+**响应 `data`**：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| rows | array | `UserProjectRow[]`（同 3.3 的 data 元素） |
+| summary | object | `{count: 已结束项目数, accuracy: 累计准确度(null=暂无)}` |
+
+### 4.2 GET /api/users/ranking（ADMIN）
+
+全员累计准确度排名（用户 403）。按 accuracy 降序，并列时参与项目多者靠前。
+
+**响应 `data`**：`[{id, name, count, accuracy}]`
+
+```json
+{ "code": 0, "message": "success", "data": [
+  { "id": 2, "name": "student01", "count": 1, "accuracy": 95.0 }
+] }
+```
+
+### 4.3 GET /api/admin/users（ADMIN）
+
+管理员账号列表。**响应 `data`**：`[{id, username, name, role, createdAt}]`（不含密码）。
+
+### 4.4 POST /api/admin/users（ADMIN）
+
+创建新管理员（仅初始管理员登录后可用）。
+
+**请求体**：同 1.2 注册体（username ≤20 唯一、password 4~20、name）。
+
+```json
+{ "username": "admin2", "password": "123456", "name": "管理员二" }
+```
+
+**成功 200**：`{id, username, name, role: "ADMIN", createdAt}`。
+
+**错误**：`400` 用户名已存在 / 校验不通过。
+
+---
+
+## 5. 校验规则汇总（前后端一致）
+
+| 项 | 规则 |
+|---|---|
+| username | ≤20 字符、唯一（注册/建管理员时校验） |
+| password | 4~20 字符 |
+| 维度分值 | 整数 0~100 |
+| 权重 | 覆盖全部维度且合计 = 100% |
+| 评测分 | ≥60 发布 / <60 驳回 |
+| 打分资格 | 仅 SCORING 项目；管理员与用户均可 |
+| 开启评分 | 须设未来截止时间；PENDING/FINISHED 可开启 |
+| 排名 | 仅 ADMIN 可查 |
+| F | 仅 FINISHED 公布 |

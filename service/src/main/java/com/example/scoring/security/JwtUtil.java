@@ -1,0 +1,66 @@
+package com.example.scoring.security;
+
+import com.example.scoring.domain.User;
+import com.example.scoring.domain.UserRole;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+
+/**
+ * JWT 生成与解析（jjwt 0.12）。
+ */
+@Component
+public class JwtUtil {
+
+    private final SecretKey key;
+    private final long expireMillis;
+
+    public JwtUtil(
+            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.expire-minutes:1440}") long expireMinutes) {
+        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.expireMillis = expireMinutes * 60_000L;
+    }
+
+    public String generateToken(User user) {
+        Date now = new Date();
+        Date exp = new Date(now.getTime() + expireMillis);
+        return Jwts.builder()
+                .subject(String.valueOf(user.getId()))
+                .claim("username", user.getUsername())
+                .claim("role", user.getRole().name())
+                .issuedAt(now)
+                .expiration(exp)
+                .signWith(key)
+                .compact();
+    }
+
+    /**
+     * 解析令牌，返回 claims；无效/过期抛异常。
+     */
+    public Claims parse(String token) {
+        return Jwts.parser()
+                .verifyWith(key)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+
+    public Long getUserId(Claims claims) {
+        return Long.valueOf(claims.getSubject());
+    }
+
+    public String getUsername(Claims claims) {
+        return claims.get("username", String.class);
+    }
+
+    public UserRole getRole(Claims claims) {
+        return UserRole.valueOf(claims.get("role", String.class));
+    }
+}
