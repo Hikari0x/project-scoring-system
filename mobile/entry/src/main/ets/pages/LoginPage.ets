@@ -45,14 +45,16 @@ struct LoginPage {
     this.teacherNotice = AuthStore.isLogin && AuthStore.role === 'teacher';
   }
 
-  private get roleTip(): string {
+  // 注意：V1 @Component 中不能定义 getter 访问器（ArkTS 转换会丢弃，存在运行时风险），
+  // 一律用普通成员方法。
+  private roleTip(): string {
     if (this.isRegister) {
       return '学生注册新账号';
     }
     return this.role === ROLE_TEACHER ? '教师登录' : '学生登录';
   }
 
-  private get submitText(): string {
+  private submitText(): string {
     if (this.busy) {
       return this.isRegister ? '注册中…' : '登录中…';
     }
@@ -62,7 +64,7 @@ struct LoginPage {
     return this.role === ROLE_TEACHER ? '教师登录' : '学生登录';
   }
 
-  private get usernamePlaceholder(): string {
+  private usernamePlaceholder(): string {
     return this.role === ROLE_TEACHER ? '教师账号' : '学生账号';
   }
 
@@ -167,7 +169,7 @@ struct LoginPage {
         }
         .width('100%')
 
-        Text(this.roleTip)
+        Text(this.roleTip())
           .fontSize(13)
           .fontColor(COLOR.textLight)
 
@@ -175,7 +177,7 @@ struct LoginPage {
           Text('账号')
             .fontSize(13)
             .fontColor(COLOR.textLight)
-          TextInput({ placeholder: this.usernamePlaceholder })
+          TextInput({ placeholder: this.usernamePlaceholder() })
             .type(InputType.Normal)
             .maxLength(USERNAME_MAX)
             .onChange((v: string) => {
@@ -230,7 +232,7 @@ struct LoginPage {
             .fontColor(COLOR.danger)
         }
 
-        Button(this.submitText)
+        Button(this.submitText())
           .width('100%')
           .enabled(!this.busy)
           .onClick(() => { this.submit(); })
