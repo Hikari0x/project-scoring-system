@@ -127,12 +127,12 @@
           <input v-model.trim="importForm.repoUrl" class="input" placeholder="https://github.com/xxx/yyy.git 或 git@… 或本地路径" />
         </div>
         <div class="field">
-          <label>项目标题 *</label>
-          <input v-model.trim="importForm.title" class="input" placeholder="项目名" />
+          <label>项目标题（选填）</label>
+          <input v-model.trim="importForm.title" class="input" placeholder="留空自动读取仓库名称" />
         </div>
         <div class="field">
-          <label>项目描述 *</label>
-          <textarea v-model.trim="importForm.description" class="input" rows="2" placeholder="项目简介/要求"></textarea>
+          <label>项目描述（选填）</label>
+          <textarea v-model.trim="importForm.description" class="input" rows="2" placeholder="留空自动读取仓库 README 简介"></textarea>
         </div>
         <div class="field">
           <label>评分模板 *</label>
@@ -337,8 +337,9 @@ function onTemplateChange() {
   }
 }
 async function doImport() {
-  if (!importForm.repoUrl || !importForm.title || !importForm.description) {
-    toast('仓库地址、标题与描述必填', 'error')
+  // 标题/描述选填：留空时后端自动取仓库名与 README 简介
+  if (!importForm.repoUrl) {
+    toast('仓库地址必填', 'error')
     return
   }
   if (!importForm.templateId) {
