@@ -211,8 +211,8 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 | 字段 | 类型 | 必填 | 校验 |
 |---|---|---|---|
 | repoUrl | string | 是 | Git 地址，全局唯一 |
-| title | string | 是 | 项目标题 |
-| description | string | 是 | 项目描述 |
+| title | string | 否 | 项目标题；留空自动取仓库地址末段（去 `.git`） |
+| description | string | 否 | 项目描述；留空自动读仓库 README 首段 |
 | templateId | long | 是 | 评分模板 id |
 | weights | array? | 否 | 覆盖全部维度且合计 100 |
 

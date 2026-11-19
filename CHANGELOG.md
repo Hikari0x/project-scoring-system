@@ -2,6 +2,39 @@
 
 版本约定：统一 **v1.0**；成品后新增功能再迭代版本号（v1.1、v2.0…）。
 
+## v1.3 · 导入项目选填自动获取 + 移动端教师端（2026-11-19）
+
+### 后端（service）：导入项目标题/简介改选填，留空自动获取
+| 内容 | 说明 |
+|---|---|
+| `ImportProjectRequest` | `title`/`description` 移除 `@NotBlank`，改选填 |
+| `repoNameFromUrl()` | 留空时从仓库 URL 末段取项目名（去 `.git`，兼容 `git@host:path` 形式），超 128 字符截断，解析失败返回 400 |
+| `readReadmeSummary()` | 留空时读取仓库 README 首段作为简介（跳过标题/图片/HTML/装饰行，超 200 字符截断，超 512KB 跳过），取不到回退"（暂无简介，可查看仓库 README）" |
+| 单元测试 | 新增 `ProjectImportServiceTest` 5 用例（URL 解析/截断/README 提取/回退/失败分支） |
+
+### 前端（web）：导入弹窗选填提示
+- `teacher/Projects.vue` 导入弹窗标题/描述标注"（选填）"+ 占位提示"留空自动获取仓库名与 README 简介"；`doImport` 校验只保留 `repoUrl` + `templateId` 必填。
+
+### 移动端（mobile）：教师端工作台
+| 内容 | 说明 |
+|---|---|
+| 教师工作台 `TeacherWorkbenchPage` | 全状态项目卡片（状态 / F / 评测分 / 沙箱）+ 按状态操作（内部评测 / 开启评分 / 关闭评分 / 运行 / 回收 / 评分明细）；开启评分弹层支持不限时与限时 1~720 小时；下拉刷新 + 请求序号守卫 + 401 自动登出 |
+| 项目导入 `TeacherImportPage` | 仓库地址必填、标题/描述选填、模板选择 + 权重微调（合计须 100%，始终发送 weights） |
+| 内部评测 `TeacherReviewPage` | 逐维度打分（0~100 整数校验）+ 评测意见；≥60 发布 PENDING，<60 驳回可重评 |
+| 学生排名 `TeacherRankingPage` | 按累计准确度降序（对齐 Web 端 fmtAcc：null→"暂无数据"，toFixed(1) 不乘 100） |
+| 教师账号 `TeacherAccountsPage` | 账号列表 + 创建（前端校验账号 ≤20、密码 4~20） |
+| 评分明细 `ProjectScoresPage` | 每位评委加权总分 + 各维度分值 + 更新时间 |
+| 基础改造 | 新增 `common/Format.ets`（日期/分数工具）与 `components/ActionChip.ets`；`ApiService` 新增 11 个教师/通用接口；`Index.ets` 按角色路由：教师 → 工作台，学生 → 项目列表；`LoginPage` 移除教师登录拦截提示 |
+
+### 文档
+- `docs/后端/02-API文档.md`、`docs/后端/05-API接口文档-企业版.md`：导入接口 `title`/`description` 改"否（留空自动获取）"；
+- `docs/移动端/01-移动端开发文档.md`：版本 v1.3，页面表补 6 个教师页面，目录树/登录路由/待接入清单同步。
+
+### 验证
+- 后端 `mvn test` **30/30 全绿**（算法 17 + 集成 8 + 导入 5）；
+- 前端 `npm run test:score` **17/17**，`npm run build` 通过；
+- 移动端 `devecocli check arkts` 13 文件零错误（仅既有废弃 API 告警），`devecocli build` BUILD SUCCESSFUL。
+
 ## v1.2 · 工程结构整理与入库口径调整（2026-11-14）
 
 ### 背景
