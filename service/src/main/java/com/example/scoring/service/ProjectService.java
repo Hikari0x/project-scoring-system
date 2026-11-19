@@ -43,16 +43,16 @@ public class ProjectService {
 
     /**
      * 项目列表：
-     * - 普通用户仅见已发布项目（PENDING/SCORING/FINISHED），管理员见全部（含 IMPORTED/IN_REVIEW）；
-     * - F 仅在 FINISHED 后公布，SCORING 中一律 null（保密）；
-     * - reviewScore/reviewNote/runCommand 仅管理员可见。
+     * - 学生仅见已发布项目（PENDING/SCORING/FINISHED），教师见全部（含 IMPORTED/IN_REVIEW）；
+     * - F：FINISHED 公布；SCORING 时教师可见、学生仅在本人已提交评分后可见；
+     * - reviewScore/reviewNote/runCommand 仅教师可见。
      */
     @Transactional
-    public List<ProjectView> listAll(boolean admin) {
+    public List<ProjectView> listAll(boolean admin, Long userId) {
         expireScoringIfNeeded();
         return projectRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
                 .filter(p -> admin || isPublished(p.getStatus()))
-                .map(p -> toView(p, admin))
+                .map(p -> toView(p, admin, userId))
                 .toList();
     }
 
@@ -82,7 +82,7 @@ public class ProjectService {
         projectRepository.save(p);
     }
 
-    /** 管理员内部评测：按项目维度快照打分，≥60 发布到测试列表，<60 驳回（可重评）。 */
+    /** 教师内部评测：按项目维度快照打分，≥60 发布到测试列表，<60 驳回（可重评）。 */
     @Transactional
     public ProjectView review(Long projectId, ReviewRequest request) {
         Project project = requireProject(projectId);
@@ -133,13 +133,13 @@ public class ProjectService {
     }
 
     @Transactional(readOnly = true)
-    public ProjectView view(Long projectId, boolean admin) {
+    public ProjectView view(Long projectId, boolean admin, Long userId) {
         Project p = requireProject(projectId);
         expireIfNeeded(p);
         if (!admin && !isPublished(p.getStatus())) {
             throw new BusinessException(403, "项目未发布，不可访问");
         }
-        return toView(p, admin);
+        return toView(p, admin, userId);
     }
 
     private Project requireProject(Long id) {
@@ -184,10 +184,23 @@ public class ProjectService {
     }
 
     ProjectView toView(Project p, boolean admin) {
+        return toView(p, admin, null);
+    }
+
+    /**
+     * 组装项目视图。
+     * F 可见性：FINISHED 公布；SCORING 时教师始终可见，学生仅本人已提交过该项目评分时可见
+     * （对应实操手册"提交后实时显示当前 F"，未提交者看不到，避免照抄他人打分）。
+     */
+    ProjectView toView(Project p, boolean admin, Long userId) {
         List<Score> scores = scoreRepository.findByProjectId(p.getId());
         long n = scores.size();
         Double f = null;
-        if (p.getStatus() == ProjectStatus.FINISHED) {
+        boolean fVisible = p.getStatus() == ProjectStatus.FINISHED
+                || (p.getStatus() == ProjectStatus.SCORING
+                && (admin || (userId != null
+                && scoreRepository.findByProjectIdAndUserId(p.getId(), userId).isPresent())));
+        if (fVisible) {
             f = ScoreCalculator.finalScore(scores.stream().map(Score::getTotalScore).toList());
         }
 
@@ -215,6 +228,7 @@ public class ProjectService {
                 admin ? p.getReviewScore() : null,
                 admin ? p.getReviewNote() : null,
                 admin ? p.getRunCommand() : null,
+                p.isBuiltin() || (p.getSourcePath() != null && !p.getSourcePath().isBlank()),
                 p.isBuiltin());
     }
 }

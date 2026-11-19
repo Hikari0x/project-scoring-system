@@ -31,7 +31,6 @@ public class SecurityConfig {
     private static final String[] PUBLIC_PATHS = {
             "/api/login",
             "/api/auth/register",
-            "/api/projects/*/run/**",   // 沙箱代理：浏览器新窗口直访（仅当项目 RUNNING 时转发）
             "/h2-console/**",
             "/v3/api-docs/**",
             "/swagger-ui/**",
@@ -60,6 +59,13 @@ public class SecurityConfig {
                 .headers(h -> h.frameOptions(f -> f.sameOrigin())) // H2 console iframe
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        // 沙箱代理前缀整体放行：浏览器新窗口直访（仅当项目 RUNNING 时由 RunProxyController 转发）。
+                        // 必须按原始 URI 正则匹配而非 AntPath/PathPattern —— 内置项目重定向会带 ;jsessionid=
+                        // 等 matrix 参数（如 /run/login;jsessionid=XXX），PathPattern 无法匹配分号后缀而误拦成 401。
+                        .requestMatchers(req -> {
+                            String uri = req.getRequestURI();
+                            return uri.matches("^/api/projects/\\d+/run(/.*)?$");
+                        }).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

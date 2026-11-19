@@ -26,9 +26,9 @@ public class UserController {
         this.scoreService = scoreService;
     }
 
-    /** 全员累计准确度排名（仅管理员可见：u/排名不向用户公开）。 */
+    /** 全员累计准确度排名（仅教师可见：u/排名不向用户公开）。 */
     @GetMapping("/api/users/ranking")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('TEACHER')")
     public ApiResponse<List<RankingRow>> ranking() {
         return ApiResponse.ok(rankingService.ranking());
     }

@@ -12,10 +12,8 @@
       <div class="text-muted desc">{{ p.description }}</div>
       <div class="row">
         <span class="label">项目最终成绩 F：</span>
-        <span class="mono strong">{{ fmtF(p.F) }}</span>
-        <span v-if="p.status === 'SCORING'" class="text-muted">（评分中，F 保密）</span>
-        <span v-else-if="p.status === 'PENDING'" class="text-muted">（待开启评分）</span>
-        <span v-else-if="p.status === 'FINISHED'" class="text-muted">（评分已结束）</span>
+        <span class="mono strong">{{ fmtF(p) }}</span>
+        <span class="text-muted">{{ fHint(p) }}</span>
       </div>
       <div v-if="p.status === 'SCORING' && p.scoringDeadline" class="text-muted" style="font-size:13px">
         评分截止：{{ fmtDeadline(p.scoringDeadline) }}（到期自动结束）
@@ -38,7 +36,7 @@
       <!-- 评分表单：仅评分中项目 -->
       <div v-if="p.status === 'SCORING'" class="score-box">
         <div class="score-title">维度打分（加权总分由系统计算）</div>
-        <div v-if="scoring.loading[p.id]" class="text-muted">加载中…</div>
+        <div v-if="!scoring[p.id]" class="text-muted">加载中…</div>
         <template v-else>
           <div
             v-for="item in p.templateItems"
@@ -47,7 +45,7 @@
           >
             <span class="dim-name">{{ item.dimensionName }}<span class="text-muted">（权重 {{ item.weight }}%）</span></span>
             <input
-              v-model.number="scoring.values[p.id][item.id]"
+              v-model.number="scoring[p.id].values[item.id]"
               type="number"
               class="input dim-input"
               min="0"
@@ -57,11 +55,12 @@
           </div>
           <div class="score-actions">
             <span v-if="store.myScoreOf(p.id) != null" class="text-muted">
-              已打分：{{ store.myScoreOf(p.id).toFixed(1) }} 分（提交可更新）
+              我的加权总分 {{ store.myScoreOf(p.id).toFixed(1) }} 分<span v-if="p.F != null">，与当前 F 相差 {{ gapOf(p) }} 分（实时 u ≈ {{ accOf(p) }}）</span>
+              （提交可更新）
             </span>
             <button
               class="btn btn-primary"
-              :disabled="scoring.submitting[p.id]"
+              :disabled="scoring[p.id].submitting"
               @click="onSubmit(p)"
             >{{ store.myScoreOf(p.id) != null ? '更新打分' : '提交打分' }}</button>
           </div>
@@ -82,8 +81,8 @@ import { useDataStore } from '../../store/data.js'
 import { toast } from '../../utils/toast.js'
 
 const menus = [
-  { label: '项目测试与评分', path: '/user/score' },
-  { label: '我的得分', path: '/user/mine' },
+  { label: '项目测试与评分', path: '/student/score' },
+  { label: '我的得分', path: '/student/mine' },
 ]
 
 const store = useDataStore()
@@ -98,7 +97,7 @@ const scoringState = (pid) => {
 onMounted(async () => {
   if (!store.loaded) await store.load()
   await prefillScoring()
-  // 与管理员端实时同步：每 10s 轮询（管理员开启/关闭评分、截止自动结束后，用户端立即反映）
+  // 与教师端实时同步：每 10s 轮询（教师开启/关闭评分、截止自动结束后，学生端立即反映）
   pollTimer = setInterval(() => {
     if (!store.loaded) return
     store
@@ -116,8 +115,17 @@ const publishedProjects = computed(() =>
   store.projects.filter((p) => ['PENDING', 'SCORING', 'FINISHED'].includes(p.status)),
 )
 
-const fmtF = (f) => (f == null ? '保密' : f.toFixed(1))
-const fmtDeadline = (s) => (s ? String(s).replace('T', ' ') : '')
+const fmtF = (p) => (p.F == null ? '—' : p.F.toFixed(1))
+const fHint = (p) => {
+  if (p.status === 'PENDING') return '（待开启评分）'
+  if (p.status === 'FINISHED') return '（评分已结束，数值已冻结）'
+  return p.F == null ? '（评分中，提交打分后可查看实时 F）' : '（评分中，实时更新）'
+}
+// 我的总分与当前 F 的差距 / 实时准确度 u = max(0, 100 − |S − F|)
+const gapOf = (p) => Math.abs(store.myScoreOf(p.id) - p.F).toFixed(1)
+const accOf = (p) => Math.max(0, 100 - Math.abs(store.myScoreOf(p.id) - p.F)).toFixed(1)
+// 后端 LocalDateTime 带微秒，页面只展示到分钟（YYYY-MM-DD HH:mm）
+const fmtDeadline = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '')
 const runUrl = (id) => `/api/projects/${id}/run/`
 
 // 预填我已打的维度分

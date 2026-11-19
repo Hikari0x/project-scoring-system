@@ -34,7 +34,7 @@
 
 ### 1.1 POST /api/login（公开）
 
-登录，签发 JWT。
+登录，签发 JWT。登录页先选身份（教师 / 学生），前端把所选身份一并提交，后端校验其与账号真实角色一致。
 
 **请求体**
 
@@ -42,9 +42,10 @@
 |---|---|---|---|
 | username | string | 是 | ≤20 字符 |
 | password | string | 是 | 4~20 字符 |
+| role | string | 否 | `TEACHER` / `STUDENT`；不传则按账号真实角色登录（兼容脚本）。与账号角色不一致 → 403 |
 
 ```json
-{ "username": "lht", "password": "123456" }
+{ "username": "lht", "password": "123456", "role": "TEACHER" }
 ```
 
 **成功 200**
@@ -54,16 +55,16 @@
   "code": 0, "message": "success",
   "data": {
     "token": "eyJhbGciOiJIUzUxMiJ9...",
-    "user": { "id": 1, "username": "lht", "name": "管理员", "role": "ADMIN" }
+    "user": { "id": 1, "username": "lht", "name": "教师", "role": "TEACHER" }
   }
 }
 ```
 
-**错误**：`400` 账号或密码错误；`401` 账号不存在/密码错误。
+**错误**：`401` 账号不存在/密码错误；`400` 密码校验不通过或 role 取值非法；`403` 身份与账号不匹配（如教师账号选了“学生”身份）。
 
 ### 1.2 POST /api/auth/register（公开）
 
-用户自助注册，**注册即登录**（直接返回 token）。
+学生自助注册（登录页“学生”身份下可见“立即注册”），**注册即登录**（直接返回 token）；教师账号只能由教师端创建。
 
 **请求体**
 
@@ -77,7 +78,7 @@
 { "username": "student01", "password": "1234", "name": "学生一" }
 ```
 
-**成功 200**：同 1.1 的 `data`（role 为 `USER`）。
+**成功 200**：同 1.1 的 `data`（role 为 `STUDENT`）。
 
 **错误**：`400` 用户名已存在 / 校验不通过。
 
@@ -87,7 +88,7 @@
 
 ### 2.1 GET /api/projects（登录）
 
-项目列表。**F 仅在 FINISHED 公布，其余状态一律 null**；管理员多返回评测分/启动命令/截止时间。
+项目列表。**F 可见性**：`FINISHED` 全员公布并冻结；`SCORING` 时 TEACHER 始终可见、STUDENT 仅本人已提交该项目评分后可见（未提交为 null，防照抄）；`PENDING` 为 null。教师额外返回评测分/启动命令/截止时间。
 
 **响应 `data`：`Project[]`**
 
@@ -96,17 +97,18 @@
 | id | long | 项目 id |
 | title / description / repoUrl | string | 标题 / 描述 / Git 地址（内置为 `builtin://library-system`） |
 | status | string | `IMPORTED/IN_REVIEW/PENDING/SCORING/FINISHED` |
-| publisherName | string | 发布管理员账号名 |
+| publisherName | string | 发布教师账号名 |
 | createdAt / closedAt | datetime? | 创建 / 关闭评分时间（可空） |
 | scoringDeadline | datetime? | 评分截止时间（SCORING 时有值） |
 | n | long | 评分人数 |
-| F | double? | 最终成绩；非 FINISHED 为 null |
+| F | double? | 最终成绩（实时计算，不落库）：FINISHED 全员可见；SCORING 下 TEACHER 可见、USER 需本人已打分；PENDING 为 null |
 | runStatus | string | `NOT_STARTED/STARTING/RUNNING/STOPPED/FAILED` |
 | runPort | int? | 沙箱端口（RUNNING 时有值） |
 | templateId | long? | 所选模板 id |
 | templateItems | array | 项目维度快照：`{id, dimensionName, weight}` |
-| reviewScore / reviewNote / runCommand | mixed? | **仅管理员可见**；用户端为 null |
+| reviewScore / reviewNote / runCommand | mixed? | **仅教师可见**；用户端为 null |
 | builtin | boolean | 是否内置项目 |
+| runnable | boolean | 是否有可运行源码（`sourcePath` 非空）；演示/纯导入项目为 false，前端据此隐藏「运行测试」入口 |
 
 ```json
 { "code": 0, "message": "success", "data": [ {
@@ -117,11 +119,11 @@
   "n": 0, "F": null, "runStatus": "STOPPED", "runPort": null,
   "templateId": 1,
   "templateItems": [ { "id": 11, "dimensionName": "功能完整度", "weight": 30 } ],
-  "reviewScore": 92.0, "reviewNote": null, "runCommand": "java -jar target/…", "builtin": true
+  "reviewScore": 92.0, "reviewNote": null, "runCommand": "java -jar target/…", "builtin": true, "runnable": true
 } ] }
 ```
 
-### 2.2 POST /api/admin/projects/import（ADMIN）
+### 2.2 POST /api/teacher/projects/import（TEACHER）
 
 添加 Git 项目：clone 源码 → 识别技术栈 → 生成维度快照 → 入库（status=IMPORTED）。
 
@@ -151,9 +153,9 @@
 
 **错误**：`400` clone 失败 / 技术栈无法识别 / 权重合计 ≠ 100 / 仓库地址重复；`409` 校验不通过。
 
-### 2.3 POST /api/admin/projects/{id}/review（ADMIN）
+### 2.3 POST /api/teacher/projects/{id}/review（TEACHER）
 
-管理员内部评测：按项目维度快照打分，≥60 发布（PENDING），<60 驳回（回 IMPORTED，可重评）。评测分**仅管理员可见、不计入 F**。
+教师内部评测：按项目维度快照打分，≥60 发布（PENDING），<60 驳回（回 IMPORTED，可重评）。评测分**仅教师可见、不计入 F**。
 
 **请求体**
 
@@ -172,7 +174,7 @@
 
 **错误**：`409` 仅「已导入/评测中」可评测；`400` 维度未覆盖/分值越界。
 
-### 2.4 POST /api/projects/{id}/open（ADMIN）
+### 2.4 POST /api/projects/{id}/open（TEACHER）
 
 开启评分（`PENDING` 或 `FINISHED` → `SCORING`）。**截止方式二选一**：`deadline` 非空 = 限时（到期自动结束，F 冻结公布）；`deadline` 为 null / 缺省 = 不限时（持续评分，手动关闭才结束）。
 
@@ -191,7 +193,7 @@
 
 **错误**：`400` 截止时间非空但不晚于当前；`409` 仅「待评分/已结束」可开启。
 
-### 2.5 POST /api/projects/{id}/close（ADMIN）
+### 2.5 POST /api/projects/{id}/close（TEACHER）
 
 关闭评分（`SCORING` → `FINISHED`）：F 冻结并公布，重新计算各评委准确度 u。
 
@@ -203,7 +205,7 @@
 
 ### 2.6 POST /api/projects/{id}/run（登录）
 
-启动沙箱。管理员任意项目；普通用户仅已发布（PENDING/SCORING/FINISHED）。
+启动沙箱。教师任意项目；学生仅已发布（PENDING/SCORING/FINISHED）。
 
 **请求体**：无。**同步返回**（内部等待依赖准备 + 健康探测，最多约 2 分钟）。
 
@@ -248,7 +250,7 @@
 
 ### 3.1 POST /api/scores（登录）
 
-提交/更新维度打分（管理员与用户均可，**计入 F**）。仅限 SCORING 项目；同一用户对同一项目唯一，重复提交 = 更新。
+提交/更新维度打分（教师与用户均可，**计入 F**）。仅限 SCORING 项目；同一用户对同一项目唯一，重复提交 = 更新。
 
 **请求体**
 
@@ -272,7 +274,7 @@
 
 **错误**：`409` 项目非「评分中」不可打分；`400` 维度未覆盖/分值 0~100 越界；`404` 项目不存在。
 
-### 3.2 GET /api/projects/{projectId}/scores（ADMIN）
+### 3.2 GET /api/projects/{projectId}/scores（TEACHER）
 
 项目评分明细（项目结果页）：所有评委 + 加权总分 + 各维度分。
 
@@ -307,7 +309,7 @@
 | rows | array | `UserProjectRow[]`（同 3.3 的 data 元素） |
 | summary | object | `{count: 已结束项目数, accuracy: 累计准确度(null=暂无)}` |
 
-### 4.2 GET /api/users/ranking（ADMIN）
+### 4.2 GET /api/users/ranking（TEACHER）
 
 全员累计准确度排名（用户 403）。按 accuracy 降序，并列时参与项目多者靠前。
 
@@ -319,21 +321,21 @@
 ] }
 ```
 
-### 4.3 GET /api/admin/users（ADMIN）
+### 4.3 GET /api/teacher/accounts（TEACHER）
 
-管理员账号列表。**响应 `data`**：`[{id, username, name, role, createdAt}]`（不含密码）。
+教师账号列表。**响应 `data`**：`[{id, username, name, role, createdAt}]`（不含密码）。
 
-### 4.4 POST /api/admin/users（ADMIN）
+### 4.4 POST /api/teacher/accounts（TEACHER）
 
-创建新管理员（仅初始管理员登录后可用）。
+创建新教师（仅初始教师登录后可用）。
 
 **请求体**：同 1.2 注册体（username ≤20 唯一、password 4~20、name）。
 
 ```json
-{ "username": "admin2", "password": "123456", "name": "管理员二" }
+{ "username": "admin2", "password": "123456", "name": "教师二" }
 ```
 
-**成功 200**：`{id, username, name, role: "ADMIN", createdAt}`。
+**成功 200**：`{id, username, name, role: "TEACHER", createdAt}`。
 
 **错误**：`400` 用户名已存在 / 校验不通过。
 
@@ -343,12 +345,12 @@
 
 | 项 | 规则 |
 |---|---|
-| username | ≤20 字符、唯一（注册/建管理员时校验） |
+| username | ≤20 字符、唯一（注册/建教师时校验） |
 | password | 4~20 字符 |
 | 维度分值 | 整数 0~100 |
 | 权重 | 覆盖全部维度且合计 = 100% |
 | 评测分 | ≥60 发布 / <60 驳回 |
-| 打分资格 | 仅 SCORING 项目；管理员与用户均可 |
+| 打分资格 | 仅 SCORING 项目；教师与用户均可 |
 | 开启评分 | 须设未来截止时间；PENDING/FINISHED 可开启 |
-| 排名 | 仅 ADMIN 可查 |
+| 排名 | 仅 TEACHER 可查 |
 | F | 仅 FINISHED 公布 |

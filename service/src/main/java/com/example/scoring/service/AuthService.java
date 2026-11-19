@@ -14,12 +14,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 /**
- * 认证服务：
- * - 登录：账号 + 密码，角色由账号决定（登录页不再选角色）；
- * - 注册：普通用户自助注册（登录页），注册成功即登录；
- * - 创建管理员：仅管理员可调用（控制器鉴权），初始管理员 lht/123456 见 DataInitializer。
+ * 认证服务（教师 / 学生双身份）：
+ * - 登录：账号 + 密码 + 登录身份；身份须与账号真实角色一致，否则 403 并提示改用正确入口；
+ * - 注册：学生自助注册（登录页“学生”tab），注册成功即登录；教师账号由教师端创建；
+ * - 创建教师：仅教师可调用（控制器鉴权），初始教师 lht/123456 见 DataInitializer。
  */
 @Service
 public class AuthService {
@@ -41,24 +42,45 @@ public class AuthService {
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
             throw new BusinessException(401, "账号或密码错误");
         }
+        checkLoginRole(request.role(), user.getRole());
         return toLoginResponse(user);
     }
 
     /**
-     * 用户自助注册（普通用户）。注册成功后直接返回令牌，前端自动登录进入用户端。
+     * 校验登录页选择的身份与账号真实角色是否一致。
+     * 未选择（null / 空白）时按账号角色登录，兼容脚本与旧客户端。
+     */
+    private void checkLoginRole(String requested, UserRole actual) {
+        if (requested == null || requested.isBlank()) {
+            return;
+        }
+        UserRole expected;
+        try {
+            expected = UserRole.valueOf(requested.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(400, "登录身份仅支持 TEACHER（教师）或 STUDENT（学生）");
+        }
+        if (expected != actual) {
+            String hint = actual == UserRole.TEACHER ? "教师" : "学生";
+            throw new BusinessException(403, "该账号是" + hint + "账号，请选择“" + hint + "”身份登录");
+        }
+    }
+
+    /**
+     * 学生自助注册。注册成功后直接返回令牌，前端自动登录进入学生端。
      */
     @Transactional
     public LoginResponse register(RegisterRequest request) {
-        User user = createUser(request.username(), request.password(), UserRole.USER);
+        User user = createUser(request.username(), request.password(), UserRole.STUDENT);
         return toLoginResponse(user);
     }
 
     /**
-     * 管理员创建管理员账号（仅 ADMIN 角色可调用）。
+     * 教师创建教师账号（仅 TEACHER 角色可调用）。
      */
     @Transactional
-    public UserView createAdmin(RegisterRequest request) {
-        User user = createUser(request.username(), request.password(), UserRole.ADMIN);
+    public UserView createTeacher(RegisterRequest request) {
+        User user = createUser(request.username(), request.password(), UserRole.TEACHER);
         return UserView.from(user);
     }
 

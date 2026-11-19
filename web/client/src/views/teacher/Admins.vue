@@ -1,11 +1,11 @@
 <template>
   <AppLayout :menus="menus">
-    <div class="page-title">管理员账号</div>
+    <div class="page-title">教师账号</div>
 
     <div class="card">
       <div class="create-head">
-        <span class="create-title">创建管理员</span>
-        <span class="text-muted">需先以初始管理员登录，才能新增管理员账号</span>
+        <span class="create-title">创建教师</span>
+        <span class="text-muted">需先以初始教师登录，才能新增教师账号</span>
       </div>
       <div class="create-row">
         <input v-model.trim="form.username" class="input" placeholder="账号（最多 20 字符）" maxlength="20" />
@@ -27,15 +27,15 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="u in admins" :key="u.id">
+          <tr v-for="u in teachers" :key="u.id">
             <td>{{ u.username }}</td>
             <td>{{ u.name }}</td>
-            <td>{{ (u.role || '').toLowerCase() === 'admin' ? '管理员' : '普通用户' }}</td>
+            <td>{{ (u.role || '').toLowerCase() === 'teacher' ? '教师' : '学生' }}</td>
             <td class="text-muted">{{ fmtTime(u.createdAt) }}</td>
           </tr>
         </tbody>
       </table>
-      <EmptyState v-if="!admins.length" text="暂无管理员" />
+      <EmptyState v-if="!teachers.length" text="暂无教师" />
     </div>
   </AppLayout>
 </template>
@@ -48,13 +48,13 @@ import { api } from '../../api/index.js'
 import { toast } from '../../utils/toast.js'
 
 const menus = [
-  { label: '项目管理', path: '/admin/projects' },
-  { label: '项目结果', path: '/admin/result' },
-  { label: '全员得分', path: '/admin/users' },
-  { label: '管理员账号', path: '/admin/admins' },
+  { label: '项目管理', path: '/teacher/projects' },
+  { label: '项目结果', path: '/teacher/result' },
+  { label: '学生得分', path: '/teacher/students' },
+  { label: '教师账号', path: '/teacher/teachers' },
 ]
 
-const admins = ref([])
+const teachers = ref([])
 const loading = ref(false)
 const form = reactive({ username: '', password: '' })
 
@@ -62,7 +62,7 @@ onMounted(load)
 
 async function load() {
   try {
-    admins.value = await api.listAdmins()
+    teachers.value = await api.listTeachers()
   } catch (e) {
     toast(e.message || '加载失败', 'error')
   }
@@ -85,8 +85,8 @@ async function onCreate() {
   }
   loading.value = true
   try {
-    await api.createAdmin({ username, password })
-    toast('管理员创建成功')
+    await api.createTeacher({ username, password })
+    toast('教师创建成功')
     form.username = ''
     form.password = ''
     await load()

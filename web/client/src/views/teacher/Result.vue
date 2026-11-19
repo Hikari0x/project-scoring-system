@@ -8,7 +8,8 @@
         <StatusTag :status="p.status" />
         <span class="text-muted">评分人数 {{ p.n }}</span>
         <span class="mono strong">F：{{ fmtF(p.F) }}</span>
-        <span v-if="p.status === 'SCORING'" class="text-muted">（评分中，F 保密）</span>
+        <span v-if="p.status === 'SCORING'" class="text-muted">（评分中，实时更新；关闭后冻结）</span>
+        <span v-else-if="p.status === 'FINISHED'" class="text-muted">（已结束，数值冻结）</span>
       </div>
       <div class="dist-wrap" style="width: 320px;">
         <ScoreDistribution :scores="store.scoresOfProject(p.id)" />
@@ -16,7 +17,7 @@
       <table class="table detail" v-if="scoresOf(p.id).length">
         <thead>
           <tr>
-            <th>用户</th>
+            <th>学生</th>
             <th class="num">加权总分</th>
             <th v-for="item in p.templateItems" :key="item.id">
               {{ item.dimensionName }}<span class="text-muted">({{ item.weight }}%)</span>
@@ -38,7 +39,7 @@
 
     <EmptyState v-if="!store.projects.length" text="暂无项目" />
     <div class="hint text-muted">
-      注：评测分与各用户评分明细仅管理员可见；用户之间评分互不可见。F 仅「已结束」项目公布，「评分中」一律保密。
+      注：评测分与各学生评分明细仅教师可见；学生之间评分互不可见。评分中项目 F 实时计算（教师可见），关闭评分后冻结公布。
     </div>
   </AppLayout>
 </template>
@@ -52,10 +53,10 @@ import EmptyState from '../../components/EmptyState.vue'
 import { useDataStore } from '../../store/data.js'
 
 const menus = [
-  { label: '项目管理', path: '/admin/projects' },
-  { label: '项目结果', path: '/admin/result' },
-  { label: '全员得分', path: '/admin/users' },
-  { label: '管理员账号', path: '/admin/admins' },
+  { label: '项目管理', path: '/teacher/projects' },
+  { label: '项目结果', path: '/teacher/result' },
+  { label: '学生得分', path: '/teacher/students' },
+  { label: '教师账号', path: '/teacher/teachers' },
 ]
 
 const store = useDataStore()
@@ -64,9 +65,9 @@ onMounted(async () => {
   await Promise.all(store.projects.map((p) => store.ensureProjectScores(p.id)))
 })
 
-const fmtF = (f) => (f == null ? '保密中' : f.toFixed(1))
+const fmtF = (f) => (f == null ? '暂无评分' : f.toFixed(1))
 const scoresOf = (id) => store.projectScores[id] || []
-// 某用户行在某维度的分值（按维度名匹配）
+// 某学生行在某维度的分值（按维度名匹配）
 const dimOf = (row, templateItemId) => {
   const item = row.items?.find((x) => x.dimensionName === dimNameOf(templateItemId))
   return item ? item.value : '—'

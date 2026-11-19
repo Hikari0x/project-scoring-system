@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "学生评委端：看项目 → 运行测试 → 维度打分 → 看成绩" },
+    { "name": "EntryAbility_desc", "value": "项目评分系统学生评委端" },
+    { "name": "EntryAbility_label", "value": "评分" }
+  ]
+}

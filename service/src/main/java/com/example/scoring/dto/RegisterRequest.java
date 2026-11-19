@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 /**
  * 注册请求：账号 + 密码。
  * 规则：账号 ≤20 字符；密码 4~20 字符。
- * 用于两处：普通用户登录页自助注册、管理员在管理端创建新管理员。
+ * 用于两处：学生登录页自助注册、教师在管理端创建新教师。
  */
 public record RegisterRequest(
         @NotBlank(message = "账号不能为空")

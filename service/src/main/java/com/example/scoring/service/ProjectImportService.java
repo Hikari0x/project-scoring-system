@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Git 项目导入：clone 到文件系统 data/projects/{id}/workspace，识别技术栈生成启动命令，
  * 从所选评分模板复制维度快照（可微调权重，合计 100%）。
- * 仅管理员可调用；导入后进入 IMPORTED，等待管理员内部评测。
+ * 仅教师可调用；导入后进入 IMPORTED，等待教师内部评测。
  */
 @Service
 public class ProjectImportService {
@@ -67,7 +67,7 @@ public class ProjectImportService {
     @Transactional
     public Project importProject(ImportProjectRequest request, Long adminId) {
         User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new BusinessException(404, "管理员不存在"));
+                .orElseThrow(() -> new BusinessException(404, "教师不存在"));
         ScoreTemplate template = templateRepository.findById(request.templateId())
                 .orElseThrow(() -> new BusinessException(400, "评分模板不存在"));
 

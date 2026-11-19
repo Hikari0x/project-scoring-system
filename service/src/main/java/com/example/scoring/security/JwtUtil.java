@@ -24,7 +24,14 @@ public class JwtUtil {
     public JwtUtil(
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.expire-minutes:1440}") long expireMinutes) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        // HMAC-SHA256 要求密钥 ≥256 位：提前拦截并给出可读提示，避免启动期丢一串 WeakKeyException 栈
+        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException(
+                    "APP_JWT_SECRET 至少需要 32 字节（256 位），当前 " + keyBytes.length + " 字节。"
+                            + "请通过环境变量注入更长的随机密钥。");
+        }
+        this.key = Keys.hmacShaKeyFor(keyBytes);
         this.expireMillis = expireMinutes * 60_000L;
     }
 

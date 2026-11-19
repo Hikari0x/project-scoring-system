@@ -55,10 +55,10 @@ export const api = {
 
   // 项目
   getProjects: () => req('/projects'),
-  // 添加 Git 项目（仅管理员）：git 地址 + 标题/描述 + 模板（可微调权重）
-  importProject: (payload) => req('/admin/projects/import', { method: 'POST', body: payload }),
-  // 管理员内部评测：≥60 发布，<60 驳回
-  reviewProject: (id, payload) => req(`/admin/projects/${id}/review`, { method: 'POST', body: payload }),
+  // 添加 Git 项目（仅教师）：git 地址 + 标题/描述 + 模板（可微调权重）
+  importProject: (payload) => req('/teacher/projects/import', { method: 'POST', body: payload }),
+  // 教师内部评测：≥60 发布，<60 驳回
+  reviewProject: (id, payload) => req(`/teacher/projects/${id}/review`, { method: 'POST', body: payload }),
   openScoring: (id, deadline) => req(`/projects/${id}/open`, { method: 'POST', body: { deadline } }),
   closeScoring: (id) => req(`/projects/${id}/close`, { method: 'POST' }),
   // 沙箱运行/回收（打分与回收解耦）
@@ -75,6 +75,6 @@ export const api = {
   // 用户
   getRanking: () => req('/users/ranking'),
   getMyScore: () => req('/users/me/score'),
-  listAdmins: () => req('/admin/users'),
-  createAdmin: (payload) => req('/admin/users', { method: 'POST', body: payload }),
+  listTeachers: () => req('/teacher/accounts'),
+  createTeacher: (payload) => req('/teacher/accounts', { method: 'POST', body: payload }),
 }

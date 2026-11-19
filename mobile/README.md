@@ -1,5 +1,122 @@
 # 移动端（mobile）
 
-鸿蒙 ArkTS 学生评委端。**规划中，最后开发**（M8），本期暂无代码。
+鸿蒙 ArkTS 学生评委端（DevEco Studio，Stage 模型，SDK 26.0.0，HarmonyOS NEXT）。
 
-详见 [docs/移动端/01-移动端开发文档.md](../docs/移动端/01-移动端开发文档.md)。
+> 移动端 = **学生评委端**：看项目 → 运行测试 → 维度打分 → 看成绩。管理功能留 Web 端（操作密集）。
+
+## 当前进度（骨架 + 自测加固）
+
+### 已实现
+
+- 工程壳：AppScope + entry 模块、六页路由登记、`ohos.permission.INTERNET` 权限、占位图标、备份 Ability；
+- 类型层 `model/Types.ets`：UserView / LoginResponse / ProjectView / 状态枚举 / 模板维度，与后端 DTO 对齐；
+- 网络层 `service/HttpUtil.ets`：`@kit.NetworkKit` http，Bearer 注入，统一响应包 `{ code, message, data }` 解析；
+- 登录态 `store/AuthStore.ets`：Preferences 持久化 token + 当前用户；
+- 接口层 `service/ApiService.ets`：login / register / listProjects（其余接口留桩注释）；
+- 页面：
+  - `Index`：初始化登录态后按身份路由；
+  - `LoginPage`：双身份卡片（图标 + 职责描述）+ 账号密码登录 / 学生注册双模式（确认密码），版式与 Web 端 Login.vue 对齐；教师登录后提示去 Web 端；
+  - `ProjectListPage`：下拉刷新 + 项目卡片（人数 / 最终成绩 F + 状态提示 / 评分截止时间 / 沙箱状态标签只读，文案对齐 Web 端 Score.vue）+ 我的得分入口 + 退出登录；
+  - `ProjectDetailPage` / `ScorePage` / `MinePage`：占位页，下一轮接入。
+
+### 本轮加固（健壮性 / 防误触 / 规范）
+
+- **401 文案保真**：优先展示后端 `message`（如"账号或密码错误"），不再被前端统一覆盖成"登录已过期"；
+- **登录过期联动登出**：列表页遇 401 自动清登录态并回登录页，不会卡在内页；
+- **前端输入校验**：账号 ≤20、密码 4~20 字符，无效不发网络请求；输入框限长；修改输入即清错误提示；
+- **列表竞态守卫**：请求序号机制，快速下拉刷新时旧响应不覆盖新列表；
+- **状态分支完备**：首屏加载指示、错误态可重试、空态文案；刷新失败给提示；
+- **退出二次确认**：退出登录弹原生对话框，避免误触；
+- **本地缓存容错**：Preferences 中用户信息损坏 / 类型不符时回退未登录，不崩；落盘失败仅告警；
+- **规范抽离**：`common/Logger`（hilog，不记 token / 密码）、`common/Constants`（角色 / 长度 / 超时 / 键名）、`common/Theme`（色板对齐 Web 端）；
+- **备份 Ability**：`EntryBackupAbility` + `backup_config.json`，支持应用数据备份恢复；
+- **构建脚本**：根目录 `hvigorw` / `hvigorw.bat` / `hvigor/hvigor-wrapper.js`，两个 hvigorfile.ts（根 + entry）齐备。
+
+### 自测记录（隔离后端实例实测）
+
+用临时 H2 库 + 隔离端口实例跑通登录 / 列表 / 错误分支，信封与字段名与 `Types.ets` 一致：
+
+| 用例 | 结果 |
+|---|---|
+| 学生登录 `demo01/123456` | 200，返回 `token` + `user{id,username,name,role}` |
+| 教师登录 `lht/123456` 选 TEACHER | 200，返回 `role=TEACHER`；移动端登录后提示去 Web 端管理 |
+| `GET /api/projects` | 200，字段齐全；`F` 缺省不下发 |
+| 错密码 / 无 token / 伪造 token | 401，后端文案正确透传 |
+| 空账号 / 密码过短 | 400，后端校验文案 |
+| 学生账号选教师身份 | 403，身份错配提示 |
+| 重复注册 | 409，账号已存在提示 |
+
+> 编译验证：已用 DevEco 内置 hvigor 无头跑通 `PreviewBuild`（`PreviewArkTS` 任务 BUILD SUCCESSFUL，无报错无告警）。`assembleHap` 出包受 all-in-one SDK 目录布局限制命令行跑不通，需在 DevEco Studio 内出包。
+
+### ArkTS 严格模式约定（本轮踩坑记录）
+
+- **`try/catch` 子句变量不允许类型标注**：`catch (e)` 保持裸写，内部用 `instanceof` / `as` 收窄；给 catch 参数写 `: Error` 会触发 `arkts-no-types-in-catch`；
+- **箭头回调参数必须显式类型**：Promise `.catch((err: Error) => ...)`、事件回调 `(v: string) => ...` 不能省略类型；
+- **对象字面量必须绑定显式 interface**：请求体先声明 `LoginRequest` / `RegisterRequest` 并组 typed const 再传入，不能直接内联字面量；路由参数同理用 `ProjectRouteParams`；
+- **Refresh 下拉刷新事件**：`onRefreshing(callback: () => void)`，不是 `onRefresh`；
+- **废弃路由 API**：全局 `router.back()` / `router.getParams()` / `router.pushUrl()` / `router.replaceUrl()` 已废弃，改用 `this.getUIContext().getRouter()` 对应方法。
+
+> 剩余两类告警不阻塞编译，且与参考工程 MoodMuse 基线一致：`getContext(this)`、`promptAction.showDialog` 的废弃提示；以及 Preferences / 路由等"Function may throw exceptions"的异常处理建议提示。
+
+## 目录结构
+
+```
+entry/src/main/ets/
+├── entryability/EntryAbility.ets
+├── entrybackupability/EntryBackupAbility.ets   # 备份恢复
+├── config/ApiConfig.ets        # 后端地址（联调唯一改动点）
+├── common/
+│   ├── Logger.ets              # hilog 封装（禁记敏感信息）
+│   ├── Constants.ets           # 角色 / 长度 / 超时 / 键名
+│   └── Theme.ets               # 色板（对齐 Web 端 theme.css）
+├── model/Types.ets
+├── store/AuthStore.ets
+├── service/HttpUtil.ets
+├── service/ApiService.ets
+├── components/StatusTag.ets    # 状态标签，配色与 Web 端对齐
+└── pages/
+    ├── Index.ets
+    ├── LoginPage.ets
+    ├── ProjectListPage.ets
+    ├── ProjectDetailPage.ets
+    ├── ScorePage.ets
+    └── MinePage.ets
+```
+
+## 在 DevEco Studio 中打开
+
+1. DevEco Studio → **Open** → 选择本目录 `mobile/`（仓库根下的 `mobile`）；
+2. 等待 Sync（oh-package 依赖下载）；首次打开若提示 SDK / 签名，按向导配置；
+3. **本地预览**：先在左侧双击打开一个 `.ets` 页面（如 `entry/src/main/ets/pages/LoginPage.ets`），再点编辑器预览按钮；预览器不支持 Markdown 等非模块文件，打开 `README.md` 时预览会前置检查失败；
+4. **运行到设备**：顶部设备下拉选择已启动的模拟器/真机后，点绿色运行按钮（本地预览不需要选设备）。
+
+> 本仓库不提交 `oh_modules/`、`build/`、`.hvigor/`、`local.properties`（构建后自动生成，见根 `.gitignore`）。
+
+## 联调后端
+
+- 后端默认 `http://<后端IP>:8180`；改 `entry/src/main/ets/config/ApiConfig.ets` 里的 `API_BASE`：
+  - **真机**：填后端电脑局域网 IP（如 `http://192.168.31.10:8180`），手机与电脑同网段；
+  - **模拟器**：`127.0.0.1` 指向模拟器自身，需用宿主机可达地址；
+- 演示账号：教师 `lht/123456`；学生 `demo01` ~ `demo10`，密码均 `123456`；
+- 接口完全复用后端 REST，**不新增业务接口**（见《docs/后端/02-API文档.md》）。
+
+## 已知限制与注意事项
+
+- **明文 HTTP**：当前为局域网联调，`API_BASE` 是 `http://`；debug 包可直连。release 包若被系统拦截明文流量，需在 `module.json5` 补网络安全配置；
+- **登录态存储**：Preferences 明文存 JWT，骨架阶段可接受；后续如需更高安全等级，再接入加密存储；
+- **深色模式**：色板在代码中固定为浅色，未做深色适配；
+- **单元测试**：`ohosTest` 目录与 hypium 用例下一轮补。
+
+## 图标说明
+
+App 图标为本地参考工程复制的占位图（background / foreground / startIcon / layered_image），正式出包前在 DevEco 里替换：
+
+- `AppScope/resources/base/media/`（应用图标）
+- `entry/src/main/resources/base/media/`（启动图标）
+
+## 下一轮待接入
+
+- `ProjectDetailPage`：项目详情 + `Web` 组件内嵌沙箱 `/api/projects/{id}/run/`；
+- `ScorePage`：按模板渲染维度表单，提交 `POST /api/scores`，进入前拉取 `my-score` 预填；
+- `MinePage`：`GET /api/users/me/score` 个人成绩与打分准确度；
+- 沙箱启动 / 回收、模板列表、项目评分明细接口封装。

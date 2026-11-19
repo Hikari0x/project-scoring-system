@@ -1,13 +1,13 @@
 <template>
   <AppLayout :menus="menus">
-    <div class="page-title">全员得分</div>
+    <div class="page-title">学生得分</div>
 
     <div class="card">
       <table class="table">
         <thead>
           <tr>
             <th>排名</th>
-            <th>用户</th>
+            <th>学生</th>
             <th class="num">参与项目数</th>
             <th class="num">累计准确度 u</th>
           </tr>
@@ -25,6 +25,10 @@
       </table>
       <EmptyState v-if="!ranked.length" text="暂无评分数据" />
     </div>
+
+    <div class="hint text-muted">
+      注：累计准确度 = 该学生参与过的项目 u 的平均值（保留 1 位小数）。评分中项目的 F 实时计算，故 u 也会随之变化；关闭评分后数值冻结。仅教师可见。
+    </div>
   </AppLayout>
 </template>
 
@@ -35,10 +39,10 @@ import EmptyState from '../../components/EmptyState.vue'
 import { useDataStore } from '../../store/data.js'
 
 const menus = [
-  { label: '项目管理', path: '/admin/projects' },
-  { label: '项目结果', path: '/admin/result' },
-  { label: '全员得分', path: '/admin/users' },
-  { label: '管理员账号', path: '/admin/admins' },
+  { label: '项目管理', path: '/teacher/projects' },
+  { label: '项目结果', path: '/teacher/result' },
+  { label: '学生得分', path: '/teacher/students' },
+  { label: '教师账号', path: '/teacher/teachers' },
 ]
 
 const store = useDataStore()

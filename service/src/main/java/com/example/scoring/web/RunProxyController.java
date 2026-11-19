@@ -39,13 +39,20 @@ public class RunProxyController {
                       HttpServletResponse response) throws IOException {
         Integer port = runEnvService.runningPort(id);
         if (port == null) {
-            response.sendError(409, "项目沙箱未运行，请先启动");
+            // 直接写状态与响应体：不能用 sendError（会触发 ERROR 二次分发，被安全链拦截成 401）
+            response.setStatus(409);
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
+            response.getWriter().write("{\"code\":409,\"message\":\"项目沙箱未运行，请先启动\",\"data\":null}");
             return;
         }
 
         String prefix = "/api/projects/" + id + "/run";
         String uri = request.getRequestURI();
         String path = uri.startsWith(prefix) ? uri.substring(prefix.length()) : "/";
+        // 剥掉 Tomcat 会话改写后缀 ;jsessionid=XXX：沙箱安全链（如 /login）匹配不了带分号的路径会误返回 401，
+        // 且外部浏览器重定向到该后缀也无意义（沙箱会自行种 Cookie）。
+        path = stripJSessionId(path);
         String query = request.getQueryString();
         String target = "http://127.0.0.1:" + port + path + (query != null ? "?" + query : "");
 
@@ -79,6 +86,11 @@ public class RunProxyController {
                 continue;
             }
             for (String value : entry.getValue()) {
+                // 重定向 Location 重写：浏览器经代理访问，任何跳转都必须回到代理前缀内，
+                // 否则（绝对地址 127.0.0.1:{port}/… 或相对 /login）会跳出沙箱代理、落到评分系统自身域名
+                if ("Location".equalsIgnoreCase(name)) {
+                    value = rewriteLocation(value, prefix);
+                }
                 response.addHeader(name, value);
             }
         }
@@ -90,6 +102,42 @@ public class RunProxyController {
         }
         response.flushBuffer();
         conn.disconnect();
+    }
+
+    /**
+     * 把被测项目的重定向目标重写回代理前缀：
+     * - 绝对地址 http://127.0.0.1:{port}/path → {prefix}/path（外网浏览器无法直连沙箱端口）
+     * - 相对地址 /path → {prefix}/path
+     */
+    private String rewriteLocation(String location, String prefix) {
+        if (location == null || location.isBlank()) {
+            return location;
+        }
+        String path;
+        try {
+            URL u = new URL(location);
+            path = u.getPath() + (u.getQuery() == null ? "" : "?" + u.getQuery());
+        } catch (Exception e) {
+            // 相对地址：直接截取 ? 之前路径
+            int q = location.indexOf('?');
+            path = (q >= 0 ? location.substring(0, q) : location)
+                    + (q >= 0 ? location.substring(q) : "");
+        }
+        if (!path.startsWith("/")) {
+            path = "/" + path;
+        }
+        return prefix + stripJSessionId(path);
+    }
+
+    /**
+     * 剥除 Tomcat 的会话 URL 改写后缀（;jsessionid=…，无 Cookie 客户端时重定向会携带），
+     * 避免带分号的路径被任一端的 Spring Security AntPath/PathPattern 匹配失败而误判 401。
+     */
+    private String stripJSessionId(String path) {
+        if (path == null) {
+            return null;
+        }
+        return path.replaceAll(";jsessionid=[^;/?#]*", "");
     }
 
     private boolean hasBody(String method) {

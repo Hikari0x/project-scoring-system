@@ -6,14 +6,14 @@ const routes = [
   { path: '/', redirect: () => {
       const raw = localStorage.getItem('ps_current_user')
       const role = raw ? (JSON.parse(raw).role || '').toLowerCase() : null
-      return role === 'admin' ? '/admin/projects' : '/user/score'
+      return role === 'teacher' ? '/teacher/projects' : '/student/score'
   } },
-  { path: '/admin/projects', component: () => import('../views/admin/Projects.vue'), meta: { role: 'admin' } },
-  { path: '/admin/result',    component: () => import('../views/admin/Result.vue'),    meta: { role: 'admin' } },
-  { path: '/admin/users',     component: () => import('../views/admin/Users.vue'),     meta: { role: 'admin' } },
-  { path: '/admin/admins',    component: () => import('../views/admin/Admins.vue'),    meta: { role: 'admin' } },
-  { path: '/user/score',      component: () => import('../views/user/Score.vue'),      meta: { role: 'user' } },
-  { path: '/user/mine',       component: () => import('../views/user/Mine.vue'),       meta: { role: 'user' } },
+  { path: '/teacher/projects', component: () => import('../views/teacher/Projects.vue'), meta: { role: 'teacher' } },
+  { path: '/teacher/result',    component: () => import('../views/teacher/Result.vue'),    meta: { role: 'teacher' } },
+  { path: '/teacher/students',     component: () => import('../views/teacher/Users.vue'),     meta: { role: 'teacher' } },
+  { path: '/teacher/teachers',    component: () => import('../views/teacher/Admins.vue'),    meta: { role: 'teacher' } },
+  { path: '/student/score',      component: () => import('../views/student/Score.vue'),      meta: { role: 'student' } },
+  { path: '/student/mine',       component: () => import('../views/student/Mine.vue'),       meta: { role: 'student' } },
   { path: '/:pathMatch(.*)*', redirect: '/login' },
 ]
 
@@ -28,7 +28,7 @@ router.beforeEach((to) => {
   if (to.meta.public) return true
   if (!user.isLogin) return { name: 'login' }
   if (to.meta.role && to.meta.role !== user.role) {
-    return user.role === 'admin' ? '/admin/projects' : '/user/score'
+    return user.role === 'teacher' ? '/teacher/projects' : '/student/score'
   }
   return true
 })

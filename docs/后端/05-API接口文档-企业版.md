@@ -45,7 +45,7 @@
 ## 2.1 测试联调
 
 - 后端本地运行端口 **8180**；前端 Vite 开发代理 `/api` → `http://localhost:8180`；
-- 初始管理员账号 **lht / 123456**；普通用户通过注册接口自助注册即登录；
+- 初始教师账号 **lht / 123456**；学生通过注册接口自助注册即登录；
 - 调试数据查看：后端启动后访问 `http://localhost:8180/h2-console`（JDBC URL `jdbc:h2:file:./data/scoring`，用户 `sa`，密码空）；
 - 内置图书系统项目（`builtin://library-system`）可直接跑通「运行沙箱 → 打分 → 关闭评分」全流程，无需外部 Git 仓库。
 
@@ -101,8 +101,8 @@
 | AUTH-001 | POST /api/login | 业务接口（公开） |
 | AUTH-002 | POST /api/auth/register | 业务接口（公开） |
 | PROJ-001 | GET /api/projects | 查询接口 |
-| PROJ-002 | POST /api/admin/projects/import | 业务接口 |
-| PROJ-003 | POST /api/admin/projects/{id}/review | 业务接口 |
+| PROJ-002 | POST /api/teacher/projects/import | 业务接口 |
+| PROJ-003 | POST /api/teacher/projects/{id}/review | 业务接口 |
 | PROJ-004 | POST /api/projects/{id}/open | 业务接口 |
 | PROJ-005 | POST /api/projects/{id}/close | 业务接口 |
 | PROJ-006 | POST /api/projects/{id}/run | 业务接口 |
@@ -114,8 +114,8 @@
 | SCORE-003 | GET /api/projects/{projectId}/my-score | 查询接口 |
 | USER-001 | GET /api/users/me/score | 查询接口 |
 | USER-002 | GET /api/users/ranking | 查询接口 |
-| USER-003 | GET /api/admin/users | 查询接口 |
-| USER-004 | POST /api/admin/users | 业务接口 |
+| USER-003 | GET /api/teacher/accounts | 查询接口 |
+| USER-004 | POST /api/teacher/accounts | 业务接口 |
 
 ### 5.1.5 业务接口（写操作类）
 
@@ -151,7 +151,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ## 6.1 AUTH-001 用户登录
 
-- 说明：账号密码登录，签发 JWT；初始管理员 lht/123456。
+- 说明：账号密码登录，签发 JWT；初始教师 lht/123456。
 - 使用方式：POST `/api/login`（公开）
 - 请求字段：
 
@@ -165,7 +165,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ```json
 请求：{"username":"lht","password":"123456"}
-响应：{"code":0,"message":"success","data":{"token":"eyJhbGciOiJIUzUxMiJ9...","user":{"id":1,"username":"lht","name":"管理员","role":"ADMIN"}}}
+响应：{"code":0,"message":"success","data":{"token":"eyJhbGciOiJIUzUxMiJ9...","user":{"id":1,"username":"lht","name":"教师","role":"TEACHER"}}}
 错误：{"code":400,"message":"账号或密码错误","data":null}
 ```
 
@@ -181,21 +181,21 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 | password | string | 是 | 4~20 字符 |
 | name | string | 是 | ≤50 字符 |
 
-- 响应字段：同 AUTH-001（role 为 `USER`）。
+- 响应字段：同 AUTH-001（role 为 `STUDENT`）。
 - 案例：
 
 ```json
 请求：{"username":"student01","password":"1234","name":"学生一"}
-响应：{"code":0,"message":"success","data":{"token":"...","user":{"id":2,"username":"student01","name":"学生一","role":"USER"}}}
+响应：{"code":0,"message":"success","data":{"token":"...","user":{"id":2,"username":"student01","name":"学生一","role":"STUDENT"}}}
 错误：{"code":400,"message":"用户名已存在","data":null}
 ```
 
 ## 6.3 PROJ-001 项目列表
 
-- 说明：项目列表；**F 仅 FINISHED 公布**，其余状态为 null；管理员多返回评测分/启动命令/截止时间。
+- 说明：项目列表；**F 仅 FINISHED 公布**，其余状态为 null；教师多返回评测分/启动命令/截止时间。
 - 使用方式：GET `/api/projects`
 - 请求字段：无。
-- 响应字段（数组元素）：`id`、`title`、`description`、`repoUrl`、`status`（IMPORTED/IN_REVIEW/PENDING/SCORING/FINISHED）、`publisherName`、`createdAt`、`closedAt?`、`scoringDeadline?`（null=不限时）、`n`（评分人数）、`F?`、`runStatus`、`runPort?`、`templateId?`、`templateItems[]`（维度快照）、`reviewScore?/reviewNote?/runCommand?`（仅管理员）、`builtin`。
+- 响应字段（数组元素）：`id`、`title`、`description`、`repoUrl`、`status`（IMPORTED/IN_REVIEW/PENDING/SCORING/FINISHED）、`publisherName`、`createdAt`、`closedAt?`、`scoringDeadline?`（null=不限时）、`n`（评分人数）、`F?`、`runStatus`、`runPort?`、`templateId?`、`templateItems[]`（维度快照）、`reviewScore?/reviewNote?/runCommand?`（仅教师）、`builtin`。
 - 案例：
 
 ```json
@@ -205,7 +205,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 ## 6.4 PROJ-002 添加 Git 项目
 
 - 说明：clone 源码 → 识别技术栈 → 生成维度快照 → 入库（IMPORTED）。
-- 使用方式：POST `/api/admin/projects/import`（ADMIN）
+- 使用方式：POST `/api/teacher/projects/import`（TEACHER）
 - 请求字段：
 
 | 字段 | 类型 | 必填 | 校验 |
@@ -227,8 +227,8 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ## 6.5 PROJ-003 内部评测
 
-- 说明：管理员按维度快照评测打分；≥60 发布（PENDING），<60 驳回（回 IMPORTED 可重评）；评测分仅管理员可见、不计入 F。
-- 使用方式：POST `/api/admin/projects/{id}/review`（ADMIN）
+- 说明：教师按维度快照评测打分；≥60 发布（PENDING），<60 驳回（回 IMPORTED 可重评）；评测分仅教师可见、不计入 F。
+- 使用方式：POST `/api/teacher/projects/{id}/review`（TEACHER）
 - 请求字段：
 
 | 字段 | 类型 | 必填 | 校验 |
@@ -247,7 +247,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 ## 6.6 PROJ-004 开启评分
 
 - 说明：开启评分（PENDING 或 FINISHED → SCORING）。**截止方式二选一**：deadline 非空=限时（到期自动结束、F 冻结公布）；deadline 为 null 或缺省=不限时（持续评分，手动关闭才结束）。
-- 使用方式：POST `/api/projects/{id}/open`（ADMIN）
+- 使用方式：POST `/api/projects/{id}/open`（TEACHER）
 - 请求字段：
 
 | 字段 | 类型 | 必填 | 校验 |
@@ -267,7 +267,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 ## 6.7 PROJ-005 关闭评分
 
 - 说明：SCORING → FINISHED：F 冻结并公布，重算各评委准确度 u。
-- 使用方式：POST `/api/projects/{id}/close`（ADMIN）
+- 使用方式：POST `/api/projects/{id}/close`（TEACHER）
 - 请求字段：无。
 - 响应字段：Project（status=FINISHED、closedAt 落库）。
 - 案例：
@@ -279,7 +279,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ## 6.8 PROJ-006 运行沙箱
 
-- 说明：启动沙箱；管理员任意项目，普通用户仅已发布项目。同步等待启动（约数秒~2 分钟）。
+- 说明：启动沙箱；教师任意项目，学生仅已发布项目。同步等待启动（约数秒~2 分钟）。
 - 使用方式：POST `/api/projects/{id}/run`（登录）
 - 请求字段：无。
 - 响应字段：Project（runStatus=RUNNING + runPort，或 STARTING）。
@@ -323,7 +323,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ## 6.12 SCORE-001 提交评分
 
-- 说明：提交/更新维度打分（管理员与用户均可，**计入 F**）；仅 SCORING 项目；一人一项目一条，重复提交=更新。
+- 说明：提交/更新维度打分（教师与用户均可，**计入 F**）；仅 SCORING 项目；一人一项目一条，重复提交=更新。
 - 使用方式：POST `/api/scores`（登录）
 - 请求字段：
 
@@ -344,7 +344,7 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 ## 6.13 SCORE-002 项目评分明细
 
 - 说明：项目结果页数据：全部评委 + 加权总分 + 各维度分。
-- 使用方式：GET `/api/projects/{projectId}/scores`（ADMIN）
+- 使用方式：GET `/api/projects/{projectId}/scores`（TEACHER）
 - 请求字段：无。
 - 响应字段：ScoreView[]（同 SCORE-001 响应元素）。
 
@@ -364,8 +364,8 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ## 6.16 USER-002 全员排名
 
-- 说明：全员累计准确度排名（仅管理员）；按 accuracy 降序，并列时参与项目多者靠前。
-- 使用方式：GET `/api/users/ranking`（ADMIN）
+- 说明：全员累计准确度排名（仅教师）；按 accuracy 降序，并列时参与项目多者靠前。
+- 使用方式：GET `/api/users/ranking`（TEACHER）
 - 请求字段：无。
 - 响应字段：`[{id, name, count, accuracy}]`
 - 案例：
@@ -375,24 +375,24 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 错误：{"code":403,"message":"无权限访问","data":null}
 ```
 
-## 6.17 USER-003 管理员列表
+## 6.17 USER-003 教师列表
 
-- 说明：管理员账号列表。
-- 使用方式：GET `/api/admin/users`（ADMIN）
+- 说明：教师账号列表。
+- 使用方式：GET `/api/teacher/accounts`（TEACHER）
 - 请求字段：无。
 - 响应字段：`[{id, username, name, role, createdAt}]`（不含密码）。
 
-## 6.18 USER-004 创建管理员
+## 6.18 USER-004 创建教师
 
-- 说明：创建新管理员（仅管理员）。
-- 使用方式：POST `/api/admin/users`（ADMIN）
+- 说明：创建新教师（仅教师）。
+- 使用方式：POST `/api/teacher/accounts`（TEACHER）
 - 请求字段：同 AUTH-002（username 唯一、password 4~20、name）。
-- 响应字段：`{id, username, name, role:"ADMIN", createdAt}`。
+- 响应字段：`{id, username, name, role:"TEACHER", createdAt}`。
 - 案例：
 
 ```json
-请求：{"username":"admin2","password":"123456","name":"管理员二"}
-响应：{"code":0,"message":"success","data":{"id":3,"username":"admin2","name":"管理员二","role":"ADMIN"}}
+请求：{"username":"admin2","password":"123456","name":"教师二"}
+响应：{"code":0,"message":"success","data":{"id":3,"username":"admin2","name":"教师二","role":"TEACHER"}}
 ```
 
 # 7. 附录

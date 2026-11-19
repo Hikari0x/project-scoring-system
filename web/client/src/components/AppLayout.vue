@@ -39,7 +39,7 @@ const props = defineProps({
 
 const router = useRouter()
 const user = useUserStore()
-const roleText = computed(() => (user.role === 'admin' ? '管理员' : '普通用户'))
+const roleText = computed(() => (user.role === 'teacher' ? '教师' : '学生'))
 const userName = computed(() => user.currentUser?.username || '')
 
 function logout() {

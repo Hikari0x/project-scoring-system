@@ -18,7 +18,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 全员排名：每个普通用户对已结束项目的 u 列表 + 累计准确度。
+ * 全员排名：每个学生在「已结束 + 评分中」项目上的 u 列表 + 累计准确度。
+ * （评分中项目的 F 实时可见，故 u 也实时参与累计；关闭评分后数值冻结）
  * 排序：累计准确度降序，并列时参与项目数多者靠前。
  */
 @Service
@@ -38,14 +39,15 @@ public class RankingService {
 
     @Transactional(readOnly = true)
     public List<RankingRow> ranking() {
-        List<Project> finished = projectRepository.findAll().stream()
-                .filter(p -> p.getStatus() == ProjectStatus.FINISHED)
+        List<Project> rankedProjects = projectRepository.findAll().stream()
+                .filter(p -> p.getStatus() == ProjectStatus.FINISHED
+                        || p.getStatus() == ProjectStatus.SCORING)
                 .toList();
 
         List<RankingRow> result = new ArrayList<>();
-        for (User u : userRepository.findByRole(UserRole.USER)) {
+        for (User u : userRepository.findByRole(UserRole.STUDENT)) {
             List<Double> uList = new ArrayList<>();
-            for (Project p : finished) {
+            for (Project p : rankedProjects) {
                 scoreRepository.findByProjectIdAndUserId(p.getId(), u.getId())
                         .ifPresent(rec -> {
                             List<Double> projectTotals = scoreRepository

@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 /**
  * 用户表 users（与《需求文档 · 数据字典》对齐）。
  * 账号 ≤20 字符、密码 4~20 字符（BCrypt 加密存储，密文 60 字符）；
- * 普通用户自助注册、管理员由管理员创建，初始管理员见 DataInitializer（lht/123456）。
+ * 学生自助注册、教师由教师创建，初始教师见 DataInitializer（lht/123456）。
  */
 @Entity
 @Table(name = "users")
@@ -31,7 +31,7 @@ public class User {
     @Column(nullable = false, length = 100)
     private String password;
 
-    /** 展示名：注册时默认取账号，可由管理员后续维护 */
+    /** 展示名：注册时默认取账号，可由教师后续维护 */
     @Column(nullable = false, length = 50)
     private String name;
 

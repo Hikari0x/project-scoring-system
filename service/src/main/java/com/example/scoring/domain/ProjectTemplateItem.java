@@ -12,7 +12,7 @@ import jakarta.persistence.Table;
 
 /**
  * 项目维度快照 project_template_items：
- * 导入时从所选模板复制（管理员可微调权重，合计 100%），随后固化，改模板不影响已发布项目。
+ * 导入时从所选模板复制（教师可微调权重，合计 100%），随后固化，改模板不影响已发布项目。
  * 评分与评测都按该快照的维度 id（projectTemplateItemId）提交。
  */
 @Entity

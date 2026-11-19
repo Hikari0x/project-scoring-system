@@ -1,34 +1,81 @@
-# 依赖与构建产物
+# ============================================================
+# 项目评分系统 · .gitignore
+# 入库原则：
+#   1) 全部源码（web / service / sandbox-apps / mobile）入库
+#   2) 全部文档入库，含 *.docx / *.pdf / 图片等二进制文档
+#   3) 内嵌数据库主库 service/data/scoring.mv.db 入库（clone 即带演示数据）
+#   4) 工具与项目的临时产物一律丢弃：依赖、构建产物、运行日志、
+#      沙箱工作目录、IDE / 系统缓存、编辑器与 Word 临时文件
+# ============================================================
+
+# ---------- 依赖 ----------
 node_modules/
+oh_modules/
+.pnpm-store/
+
+# ---------- 构建产物（可重新生成，丢弃） ----------
 dist/
-client/dist/
-client/.vite/
+build/
+out/
 target/
+coverage/
+.vite/
+*.vite/
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar
+*.war
+*.tsbuildinfo
 
-# 环境变量（含真实密钥，不入库）
+# 鸿蒙 / ArkTS 构建缓存
+.hvigor/
+.preview/
+local.properties
+
+# ---------- 运行产物（沙箱工作目录、日志、锁与追踪文件） ----------
+# 主库 service/data/scoring.mv.db 有意保留入库，故不对 data/ 整体忽略
+service/data/projects/
+service/data/projects-e2e/
+service/data/*.log
+service/data/scoring-e2e.mv.db
+*.lock.db
+*.trace.db
+sandbox-apps/library-system/data/
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# ---------- IDE / 系统临时文件 ----------
+.idea/
+.vscode/
+.fleet/
+.nova/
+*.iml
+.settings/
+.classpath
+.project
+.svn/
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+
+# ---------- 编辑器 / Office 临时文件 ----------
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+~$*
+
+# ---------- 环境变量（真实密钥不入库） ----------
 .env
 .env.*
 !.env.example
 *.local
 
-# IDE / 系统
-.idea/
-.vscode/
-.hvigor/
-*.iml
-.settings/
-.classpath
-.project
-.DS_Store
-Thumbs.db
-
-# 运行数据与日志
-data/
-*.log
-npm-debug.log*
-
-# 本地交付文档（不进 git，自留/打印用）
-*.docx
+# ---------- 代码托管 / 打包残留 ----------
+.git-rewrite/
+nohup.out

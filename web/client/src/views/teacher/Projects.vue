@@ -4,7 +4,7 @@
 
     <div class="toolbar">
       <button class="btn btn-primary" @click="openImport">添加 Git 项目</button>
-      <span class="text-muted hint">仅管理员可添加 Git 项目；管理员与用户均可运行沙箱测试</span>
+      <span class="text-muted hint">仅教师可添加 Git 项目；教师与学生均可运行沙箱测试</span>
     </div>
 
     <div class="card">
@@ -60,7 +60,7 @@
                   class="btn btn-danger"
                   @click="onClose(p)"
                 >关闭评分</button>
-                <!-- 管理员参与评分（评分中项目，管理员评分计入 F） -->
+                <!-- 教师参与评分（评分中项目，教师评分计入 F） -->
                 <button
                   v-if="p.status === 'SCORING'"
                   class="btn btn-ghost"
@@ -80,11 +80,11 @@
                 >回收环境</button>
               </td>
             </tr>
-            <!-- 管理员参与评分展开区 -->
+            <!-- 教师参与评分展开区 -->
             <tr v-if="scorePanelOpen[p.id]">
               <td colspan="8">
                 <div class="score-box">
-                  <div class="score-title">参与评分：{{ p.title }}（管理员评分与其他评委一致，计入 F）</div>
+                  <div class="score-title">参与评分：{{ p.title }}（教师评分与其他评委一致，计入 F）</div>
                   <div v-if="scoreLoading[p.id]" class="text-muted">加载中…</div>
                   <template v-else>
                     <div v-for="item in p.templateItems" :key="item.id" class="dim-row">
@@ -121,7 +121,7 @@
     <!-- 添加 Git 项目弹窗 -->
     <div class="modal-mask" v-if="showImport" @click.self="showImport = false">
       <div class="modal-card wide">
-        <div class="modal-title">添加 Git 项目（仅管理员）</div>
+        <div class="modal-title">添加 Git 项目（仅教师）</div>
         <div class="field">
           <label>Git 仓库地址 *</label>
           <input v-model.trim="importForm.repoUrl" class="input" placeholder="https://github.com/xxx/yyy.git 或 git@… 或本地路径" />
@@ -168,7 +168,7 @@
       <div class="modal-card wide">
         <div class="modal-title">内部评测：{{ reviewing.title }}</div>
         <div class="text-muted" style="margin-bottom:10px;font-size:13px">
-          管理员按模板逐维度打分（0~100），加权总分 ≥60 发布到测试列表，&lt;60 驳回可重评。评测分仅管理员可见，不计入最终成绩。
+          教师按模板逐维度打分（0~100），加权总分 ≥60 发布到测试列表，&lt;60 驳回可重评。评测分仅教师可见，不计入最终成绩。
         </div>
         <div v-for="item in reviewing.templateItems" :key="item.id" class="review-row">
           <span class="review-name">{{ item.dimensionName }}（权重 {{ item.weight }}%）</span>
@@ -217,11 +217,11 @@
           <label>评分截止时间 *</label>
           <input v-model="openForm.deadline" type="datetime-local" class="input" />
           <div class="text-muted" style="font-size:12px;margin-top:4px">
-            截止时间到达后评分自动结束（F 冻结并公布）；结束前管理员也可随时手动关闭。
+            截止时间到达后评分自动结束（F 冻结并公布）；结束前教师也可随时手动关闭。
           </div>
         </div>
         <div v-else class="text-muted" style="margin-bottom:12px;font-size:13px">
-          不限时：评分持续进行，由管理员点击「关闭评分」结束。
+          不限时：评分持续进行，由教师点击「关闭评分」结束。
         </div>
         <div class="modal-actions">
           <button class="btn btn-ghost" @click="opening = null">取消</button>
@@ -262,10 +262,10 @@ import { useDataStore } from '../../store/data.js'
 import { toast } from '../../utils/toast.js'
 
 const menus = [
-  { label: '项目管理', path: '/admin/projects' },
-  { label: '项目结果', path: '/admin/result' },
-  { label: '全员得分', path: '/admin/users' },
-  { label: '管理员账号', path: '/admin/admins' },
+  { label: '项目管理', path: '/teacher/projects' },
+  { label: '项目结果', path: '/teacher/result' },
+  { label: '学生得分', path: '/teacher/students' },
+  { label: '教师账号', path: '/teacher/teachers' },
 ]
 
 const store = useDataStore()
@@ -281,7 +281,7 @@ const reviewNote = ref('')
 
 const stopping = ref(null) // {id, title}
 
-// 管理员参与评分（评分中项目）：展开打分表单，提交 POST /api/scores（计入 F）
+// 教师参与评分（评分中项目）：展开打分表单，提交 POST /api/scores（计入 F）
 const scorePanelOpen = reactive({})
 const scoreForm = reactive({}) // {projectId: {projectTemplateItemId: value}}
 const scoreLoading = reactive({})
@@ -289,7 +289,7 @@ const scoreSubmitting = reactive({})
 
 onMounted(async () => {
   if (!store.loaded) await store.load()
-  // 与用户端实时同步：每 10s 轮询项目状态（管理员开关评分、截止时间自动结束）
+  // 与学生端实时同步：每 10s 轮询项目状态（教师开关评分、截止时间自动结束）
   pollTimer = setInterval(() => {
     if (!store.loaded) return
     store.refresh().catch(() => {})
@@ -308,10 +308,12 @@ const weightSum = computed(() => {
   return selectedTemplate.value.items.reduce((a, item) => a + (weightForm[item.id] || 0), 0)
 })
 
-const fmtF = (f) => (f == null ? '保密中' : f.toFixed(1))
+const fmtF = (f) => (f == null ? '—' : f.toFixed(1))
 const runUrl = (id) => `/api/projects/${id}/run/`
+// 有源码（runnable）且已发布的项目才显示"运行测试"；演示项目无源码只作评分样例
 const canRun = (p) =>
-  p.status === 'PENDING' || p.status === 'SCORING' || p.status === 'FINISHED' || p.builtin
+  p.runnable !== false &&
+  (p.status === 'PENDING' || p.status === 'SCORING' || p.status === 'FINISHED' || p.builtin)
 
 function openImport() {
   importForm.repoUrl = ''
@@ -428,7 +430,8 @@ async function doOpen() {
     toast(e.message || '开启失败', 'error')
   }
 }
-const fmtDeadline = (s) => (s ? String(s).replace('T', ' ') : '')
+// 后端 LocalDateTime 带微秒，页面只展示到分钟（YYYY-MM-DD HH:mm）
+const fmtDeadline = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '')
 function onClose(p) {
   closing.value = { id: p.id, title: p.title }
 }
@@ -436,7 +439,7 @@ const closing = ref(null)
 async function doClose() {
   await store.closeScoring(closing.value.id)
   closing.value = null
-  toast('已关闭评分，F 已冻结并计算用户准确度')
+  toast('已关闭评分，F 已冻结并计算学生准确度')
 }
 
 async function onRun(p) {
@@ -460,7 +463,7 @@ async function doStop() {
   toast('沙箱已回收')
 }
 
-// ---------- 管理员参与评分 ----------
+// ---------- 教师参与评分 ----------
 async function toggleScorePanel(p) {
   const open = !scorePanelOpen[p.id]
   scorePanelOpen[p.id] = open

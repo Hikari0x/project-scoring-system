@@ -1,0 +1,10 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/LoginPage",
+    "pages/ProjectListPage",
+    "pages/ProjectDetailPage",
+    "pages/ScorePage",
+    "pages/MinePage"
+  ]
+}

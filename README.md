@@ -1,15 +1,16 @@
 # 项目评分系统
 
-高校课程项目评审系统：管理员导入真实项目 → 学生在线运行测试并打分 → 系统算最终成绩并反向评价打分准确度。
+高校课程项目评审系统：教师导入真实项目 → 学生在线运行测试并打分 → 系统算最终成绩并反向评价打分准确度。
 
 ## 项目结构
 
 ```
 project-scoring-system/
-├── web/        # 前端（Vue 3 + Vite，端口 5173）
-├── service/    # 后端（Spring Boot + H2，端口 8180）
-├── mobile/     # 移动端（鸿蒙 ArkTS，规划中，最后开发）
-└── docs/       # 文档（三端统一管理）
+├── web/            # 前端（Vue 3 + Vite，端口 5173）
+├── service/        # 后端（Spring Boot + H2，端口 8180）
+├── sandbox-apps/   # 内置示例项目源码（独立 Maven 工程，被沙箱启动，不参与后端构建）
+├── mobile/         # 移动端（鸿蒙 ArkTS，规划中，最后开发）
+└── docs/           # 文档（三端统一管理）
 ```
 
 ## 文档导航
@@ -28,7 +29,10 @@ project-scoring-system/
 | [docs/移动端/01-移动端开发文档.md](docs/移动端/01-移动端开发文档.md) | 移动端规划：工程、页面、网络封装、沙箱嵌入 |
 | [CHANGELOG.md](CHANGELOG.md) | 全项目变更记录 |
 
-> 根目录两个 `.docx`（企业版 API 文档 / 实操手册）为本地交付物，**不进 git**（.gitignore 已排除）。
+> **入库口径**（规则见 `.gitignore` 与 `.gitattributes`）：
+> - **入库**：全部源码；全部文档，含根目录两份 `.docx` 与 `docs/` 下所有文档；内嵌主库 `service/data/scoring.mv.db`（clone 即带演示数据）。
+> - **丢弃**：依赖与构建产物（`node_modules/`、`dist/`、`target/`、`.hvigor/`）、运行日志、锁/追踪文件、沙箱工作目录（`service/data/projects*`、`sandbox-apps/library-system/data/`）、IDE 与 Office 临时文件（`.idea/`、`.DS_Store`、`~$*`）。
+> - `scoring.mv.db` 每次运行都会变化（二进制 diff，约 80 KB），属预期；要"零数据"启动就删掉它再重启，会自动重建 + 写入种子数据。
 
 ## 快速开始
 
@@ -49,8 +53,11 @@ npm run dev                  # /api 代理到 http://localhost:8180
 
 ### 账号
 
-- 初始管理员：`lht / 123456`
-- 内置图书系统演示：管理员 `admin/admin123`、读者 `reader/123456`（沙箱每次运行重置）
+- 登录页先选身份（教师 / 学生），身份与账号不符会提示改用正确入口
+- 初始教师：`lht / 123456`（教师端：项目管理/项目结果/学生得分/教师账号）
+- 演示学生（10 位，密码均 `123456`）：`demo01` ~ `demo10`（学生端：评分/我的得分）；随启动自动生成 2 个演示项目（1 已结束 / 1 评分中）
+- 演示数据开关：`app.seed.demo` / 环境变量 `APP_SEED_DEMO`（默认 true）。正式使用时设为 false 即可只保留内置项目
+- 内置图书系统演示：该项目自带的教师 `admin/admin123`、读者 `reader/123456`（沙箱每次运行重置）
 
 ## 版本约定
 

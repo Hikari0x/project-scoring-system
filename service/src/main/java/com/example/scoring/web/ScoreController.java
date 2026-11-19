@@ -19,7 +19,7 @@ import java.util.List;
 /**
  * 评分接口（维度打分）：
  * - POST /api/scores：提交/更新（仅评分中项目，F 保密）；
- * - GET /api/projects/{id}/scores：项目评分明细（管理员）；
+ * - GET /api/projects/{id}/scores：项目评分明细（教师）；
  * - GET /api/projects/{id}/my-score：我在此项目的评分（仅本人）。
  */
 @RestController
@@ -38,7 +38,7 @@ public class ScoreController {
     }
 
     @GetMapping("/api/projects/{projectId}/scores")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('TEACHER')")
     public ApiResponse<List<ScoreView>> scoresOfProject(@PathVariable Long projectId) {
         return ApiResponse.ok(scoreService.getScoresOfProject(projectId));
     }

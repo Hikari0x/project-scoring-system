@@ -40,7 +40,7 @@ public class Project {
     @Column(nullable = false, length = 16)
     private ProjectStatus status;
 
-    /** 发布管理员 */
+    /** 发布教师 */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "publisher_id")
     private User publisher;
@@ -50,7 +50,7 @@ public class Project {
     @JoinColumn(name = "template_id")
     private ScoreTemplate template;
 
-    /** 管理员内部评测总分（隐藏，不计入 F） */
+    /** 教师内部评测总分（隐藏，不计入 F） */
     private Double reviewScore;
 
     /** 评测意见 / 驳回原因 */

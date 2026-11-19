@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "学生评委端主模块：项目列表 / 详情运行 / 打分 / 我的得分",
+  "main": "",
+  "author": "lihetong",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

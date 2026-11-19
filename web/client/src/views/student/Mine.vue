@@ -47,20 +47,22 @@
       <EmptyState v-if="!rows.length" text="还没有参与过项目评分" />
     </div>
 
-    <div class="hint text-muted">注：F 仅「已结束」项目公布；「评分中」保密，u 待结束后计算。</div>
+    <div class="hint text-muted">
+      注：评分中项目显示的是实时 F 与 u（仅本人可见，随他人打分变化）；已结束项目数值冻结。累计准确度只统计你本人参与过的项目。
+    </div>
   </AppLayout>
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import AppLayout from '../../components/AppLayout.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import { useDataStore } from '../../store/data.js'
 
 const menus = [
-  { label: '项目测试与评分', path: '/user/score' },
-  { label: '我的得分', path: '/user/mine' },
+  { label: '项目测试与评分', path: '/student/score' },
+  { label: '我的得分', path: '/student/mine' },
 ]
 
 const store = useDataStore()
@@ -69,11 +71,13 @@ onMounted(async () => {
   if (!store.loaded) await store.load()
 })
 
-const rows = store.myScoreRows
-const summary = store.mySummary
+// 必须用 computed 包一层：直接 `const rows = store.myScoreRows` 会在 setup 时把当时的空数组
+// 拷贝下来，后续 store.load() 填充数据也不会触发更新（进页面即空白）。
+const rows = computed(() => store.myScoreRows)
+const summary = computed(() => store.mySummary)
 
 const fmtAcc = (v) => (v == null ? '暂无数据' : v.toFixed(1))
-const fmtF = (f) => (f == null ? '保密' : f.toFixed(1))
+const fmtF = (f) => (f == null ? '—' : f.toFixed(1))
 const gap = (row) => (row.F == null ? '—' : Math.abs(row.myTotal - row.F).toFixed(1))
 </script>
 

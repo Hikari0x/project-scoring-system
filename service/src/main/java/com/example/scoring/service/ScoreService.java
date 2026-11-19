@@ -30,8 +30,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 评分服务：按维度提交/更新打分、我的得分（行 + 累计）、项目评分明细（管理员）。
- * 可见性：F 仅已结束项目公布；评分明细仅本人（我的得分）或管理员（项目结果）可见。
+ * 评分服务：按维度提交/更新打分、我的得分（行 + 累计）、项目评分明细（教师）。
+ * 可见性：F 在「已结束」公布，「评分中」本人提交后实时可见；评分明细仅本人（我的得分）或教师（项目结果）可见。
  */
 @Service
 public class ScoreService {
@@ -101,7 +101,7 @@ public class ScoreService {
         return toScoreView(saved);
     }
 
-    /** 某项目的全部评分明细（管理员：项目结果页）。 */
+    /** 某项目的全部评分明细（教师：项目结果页）。 */
     @Transactional(readOnly = true)
     public List<ScoreView> getScoresOfProject(Long projectId) {
         return scoreRepository.findByProjectId(projectId).stream()
@@ -119,7 +119,7 @@ public class ScoreService {
 
     /**
      * “我的得分”：所有我参与的项目行（含已结束 + 评分中）与累计准确度概览。
-     * F 仅在项目已结束（FINISHED）后公布。
+     * F/u 在「评分中」也实时计算（本人已提交才看得到，对应实操手册“提交后实时显示当前 F”）。
      */
     @Transactional(readOnly = true)
     public MyScoreResponse getMyScore(Long userId) {
@@ -129,15 +129,8 @@ public class ScoreService {
 
         for (Score s : myScores) {
             Project p = s.getProject();
-            List<Double> projectTotals = scoreRepository.findByProjectId(p.getId()).stream()
-                    .map(Score::getTotalScore)
-                    .toList();
-            Double f = (p.getStatus() == ProjectStatus.FINISHED)
-                    ? ScoreCalculator.finalScore(projectTotals)
-                    : null;
-            Double u = (p.getStatus() == ProjectStatus.FINISHED)
-                    ? ScoreCalculator.userAccuracy(s.getTotalScore(), f)
-                    : null;
+            Double f = visibleFinalScore(p);
+            Double u = ScoreCalculator.userAccuracy(s.getTotalScore(), f);
             if (u != null) {
                 uList.add(u);
             }
@@ -151,17 +144,20 @@ public class ScoreService {
 
     private UserProjectRow toRow(Score s) {
         Project p = s.getProject();
-        List<Double> projectTotals = scoreRepository.findByProjectId(p.getId()).stream()
-                .map(Score::getTotalScore)
-                .toList();
-        Double f = (p.getStatus() == ProjectStatus.FINISHED)
-                ? ScoreCalculator.finalScore(projectTotals)
-                : null;
-        Double u = (p.getStatus() == ProjectStatus.FINISHED)
-                ? ScoreCalculator.userAccuracy(s.getTotalScore(), f)
-                : null;
+        Double f = visibleFinalScore(p);
+        Double u = ScoreCalculator.userAccuracy(s.getTotalScore(), f);
         return new UserProjectRow(p.getId(), p.getTitle(), p.getStatus(),
                 s.getTotalScore(), myItems(s), f, u);
+    }
+
+    /** 项目当前可见的 F：已结束公布；评分中（本人已有评分）实时公布；其余阶段不可见。 */
+    private Double visibleFinalScore(Project p) {
+        if (p.getStatus() != ProjectStatus.FINISHED && p.getStatus() != ProjectStatus.SCORING) {
+            return null;
+        }
+        return ScoreCalculator.finalScore(scoreRepository.findByProjectId(p.getId()).stream()
+                .map(Score::getTotalScore)
+                .toList());
     }
 
     private ScoreView toScoreView(Score s) {

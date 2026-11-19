@@ -2,6 +2,118 @@
 
 版本约定：统一 **v1.0**；成品后新增功能再迭代版本号（v1.1、v2.0…）。
 
+## v1.2 · 工程结构整理与入库口径调整（2026-11-14）
+
+### 背景
+代码已完整可跑，但存在两处结构问题与一处仓库管理问题：内置示例项目以第二个 Maven 工程的身份嵌在后端模块里；`RunEnvService` 一个类承担了目录、进程、端口等七件事；`.gitignore` 把文档与内嵌主库一并排除，导致 clone 后拿不到文档与演示数据。
+
+### 结构
+| 内容 | 说明 |
+|---|---|
+| 内置示例项目外移 | `service/sandbox-apps/` → 仓库根目录 `sandbox-apps/`。不再嵌套在 `service` 模块内，IDEA 不会再把它识别成第二个 Maven 根，`mvn` 也不会误扫 |
+| 目录解析去魔法 | `builtinWorkspace()` 原来"向上爬 5 层 + 两种命名猜测"，改为 `app.run.builtin-dir`（环境变量 `RUN_BUILTIN_DIR`）可配，缺省从工作目录向上最多 3 层找 `sandbox-apps/library-system`；找不到时给出明确提示，不再返回幽灵路径 |
+| `RunEnvService` 拆分 | 只保留启动/停止/状态落库的编排（约 200 行），拆出 `SandboxWorkspaceManager`（目录/clone/依赖/一次性库重置）、`SandboxProcessRunner`（进程、JAVA_HOME、超时、进程树回收）、`SandboxPortPool`（端口分配+健康探测） |
+| 前端算法副本 | 暂留（打分过程需要本地实时预览 S），已在文档标注为"与后端 `ScoreCalculator` 对齐的第二实现"，后续如改公式需两侧同改 |
+
+### 仓库
+| 内容 | 说明 |
+|---|---|
+| `.gitignore` 重写 | 入库：全部源码、全部文档（含 `.docx`/`.pdf` 等二进制）、内嵌主库 `service/data/scoring.mv.db`；丢弃：依赖与构建产物、日志、锁/追踪文件、沙箱工作目录、IDE 与 Office 临时文件（`~$*`） |
+| `.gitattributes` | `* text=auto eol=lf`；`*.sh` 保持 LF、`*.bat`/`*.cmd` 保持 CRLF；`docx/pdf/png/jar/mv.db` 标为 binary，避免行尾与编码被改写 |
+
+### 验证
+- `mvn -q test` 全绿（25 用例）；
+- 隔离实例（临时库 + 8199 端口）端到端实测：教师登录 → 启动内置沙箱（RUNNING / 18000）→ 代理访问返回 302（跳登录页）→ 回收 STOPPED → `sandbox-apps/library-system/data` 已删除（一次性库重置生效）；
+- 说明：验证用短密钥启动会触发 jjwt 的 `WeakKeyException`（HMAC 要求 ≥256 位），`APP_JWT_SECRET` 需 ≥32 字节。
+
+## v1.1 · 角色口径改为教师 / 学生，登录页双身份选择（2026-11-07）
+
+### 背景
+系统面向高校课程项目评审，原"管理员 / 普通用户"的叫法不符合课堂场景。本轮把角色语义改为**教师 / 学生**，
+并在登录页提供身份选择（教师 / 学生），由后端校验所选身份与账号真实角色是否一致。
+
+### 后端
+| 内容 | 说明 |
+|---|---|
+| `UserRole` | `ADMIN/USER` → **`TEACHER/STUDENT`**；历史库旧值由 `DataInitializer#migrateLegacyRoles` 启动时自动迁移（H2 原生 ENUM 列先放宽为 VARCHAR 再更新，实测 1 教师 + 11 学生迁移成功） |
+| 登录 | `POST /api/login` 新增可选 `role`（TEACHER/STUDENT）：与账号角色不一致返回 403 并提示"该账号是教师/学生账号，请选择…身份登录"；取值非法 400；不传则按账号角色登录（兼容脚本） |
+| 接口前缀 | `/api/admin/projects/import`、`/api/admin/projects/{id}/review` → `/api/teacher/...`；教师账号管理 `/api/teacher/accounts`（原 `/api/admin/users`），`AdminUserController` → `TeacherAccountController` |
+| 鉴权 | `hasRole('TEACHER')` 统一替换原 ADMIN；学生导入/关闭评分/排名仍 403 |
+| 注册 | 学生自助注册（角色 STUDENT）；教师账号只能由教师端创建 |
+
+### 前端
+| 内容 | 说明 |
+|---|---|
+| 登录页 | 顶部两个身份卡片（教师：发布项目 · 开启评分 · 查看结果 / 学生：参与评分 · 查看我的得分），选中即切换入口；学生身份下才显示"立即注册"，教师身份提示联系任课教师；底部给出体验账号 |
+| 路由与目录 | `/admin/*` → `/teacher/projects|result|students|teachers`，`/user/*` → `/student/score|mine`；`views/admin`、`views/user` 目录相应改名 |
+| 文案 | 全局"管理员 / 普通用户 / 用户" → "教师 / 学生"；菜单"全员得分" → "学生得分"、"管理员账号" → "教师账号"；顶栏角色显示教师/学生 |
+
+### 测试
+- 后端 `mvn test` **25 用例**（新增"教师账号选学生身份 403 / 选教师身份 200 / 非法身份 400"）；
+- 前端 `npm run test:score` 17 通过，`npm run build` 通过；
+- 接口逐项 `api-check.sh` 全绿（新增 4 条身份选择断言）；E2E 冒烟 61 全绿；
+- 浏览器实测：教师与学生分别登录、身份错选提示、两套工作台页面均正常、控制台零报错。
+
+### 文档
+`docs/01-需求文档.md`、`docs/后端/01-开发文档.md`、`docs/后端/02-API文档.md`、`docs/后端/03-数据库设计.md`、`docs/后端/04-测试与运维.md`、`docs/后端/05-API接口文档-企业版.md`、`docs/前端/01-前端开发文档.md`、`docs/移动端/01-移动端开发文档.md`、README 同步角色口径、登录参数与路由。
+
+## v1.0 · 对齐《项目评分系统实操手册》：演示数据 + 提交后实时 F（2026-11-07）
+
+### 背景
+以手册 7 阶段实操流程（6 个页面 / 双向评分算法 / Mock 数据要求）为口径复核项目，确认两处真实差距并修复：
+Mock 演示数据缺失（页面空态无法演示）、"提交后实时显示当前 F"被做成了评分中全程保密。
+
+### 功能（service）
+| 内容 | 说明 |
+|---|---|
+| F 实时可见性新口径 | `FINISHED` 全员公布并冻结；`SCORING` 时 ADMIN 始终可见、普通用户仅本人已提交该项目评分后可见（未提交仍为 null，防照抄）；`PENDING` 为 null |
+| `ScoreService.getMyScore` | 评分中实时计算 F/u（原仅 FINISHED），"我的得分"随他人打分变化 |
+| `RankingService` | 累计准确度纳入 SCORING 项目（关闭后冻结），排名实时 |
+| 演示数据 `DataInitializer.seedDemoData()` | 10 位用户 demo01~demo10（密码 123456）+ 2 个演示项目（已结束 10 人评分 / 评分中 6 人评分），幂等；开关 `app.seed.demo`（默认 true） |
+| `ProjectView.runnable` | 是否存在可运行源码；演示项目为 false，前端据此隐藏「运行测试」 |
+| 全球异常处理 | 未知路径返回 404、方法不支持返回 405（原先被兜底成 500） |
+
+### 前端（web/client）
+| 内容 | 说明 |
+|---|---|
+| `user/Score.vue` | 提交后显示"我的加权总分 / 与当前 F 相差 / 实时 u"，F 提示按状态切换：待开启 / 提交后可看实时 F / 实时更新 / 已冻结 |
+| `user/Mine.vue` | 修复"直接进我的得分页空白"（`store.myScoreRows` 未用 computed 包裹导致响应式丢失）；F/u 实时口径 |
+| `admin/Result.vue` `/Users` `Projects` | F 文案改为实时口径；`canRun` 依据 `runnable` 屏蔽演示项目运行入口；截止时间只显示到分钟 |
+
+### 测试与验证
+- 后端：`mvn test` **24 用例全绿**（算法 17 + 集成 7，新增"提交后实时 F / 管理员与未打分用户差异 / runnable"断言）；
+- 前端：`npm run test:score` **17 全绿**，`npm run build` 通过；
+- 接口级：新增 `service/scripts/api-check.sh`（**86 断言 / 16 组**），覆盖 19 个接口 + 沙箱代理的鉴权/角色/边界/状态流转/实时 F/排名/404-405；
+- E2E：`e2e-reset.sh 8181` + `e2e-smoke.sh` **61 断言全绿**（不受演示数据影响，reset 已加 `--app.seed.demo=false`）；
+- 页面级（浏览器实测）：6 个页面全部渲染正常、控制台零报错，提交打分后 F 由 — 变为实时 85.0。
+
+### 文档
+- `docs/01-需求文档.md`、`docs/后端/01-开发文档.md`、`docs/后端/02-API文档.md`、`docs/前端/01-前端开发文档.md` 同步 F 可见性新口径与 `runnable` 字段。
+
+## v1.0 · 用户功能实测完善 + 测试体系补强（2026-11-04）
+
+### 结论
+经逐行通读 + E2E 实测确认：**用户功能并非缺失**（前端用户页/store/api、后端用户/评分/项目链路完整），
+真实差距为一组真 Bug 与一致性缺口，本轮全部修复，并以"后端集成测试 + E2E 冒烟"固化。
+
+### 修复（service）
+| 内容 | 回归验证 |
+|---|---|
+| 普通用户项目列表 JSON 彻底隐藏 `reviewScore/reviewNote/runCommand`（`ProjectView` 加 `@JsonInclude(NON_NULL)` + 服务层角色置空） | 集成测试 `userListHidesReviewFields` + E2E |
+| 沙箱代理 3xx `Location` 重写回 `/api/projects/{id}/run/` 前缀，图书系统 302 不再跳出沙箱域 | E2E 跟随重定向断言 |
+| `SecurityConfig` 放行 `/api/projects/*/run/**`，未运行时代理返回业务 409 而非 401 | E2E "回收后代理 409" |
+| 代理 URL 剥离 `;jsessionid`，避免带会话路径 401 | E2E 代理用例 |
+| 模板/项目维度顺序用 `LinkedHashMap` 保持文档语义序（原 `Map.of` 哈希序随机） | E2E + 集成测试总分断言 |
+
+### 测试体系（本轮新增）
+- 后端接口集成测试 `ApiIntegrationTest`（7 用例：角色裁剪 / F 保密 / 打分计算与校验 / 权限 403 / 重新开启 / 截止校验）——后端合计 **24 用例**（算法 17 + 集成 7）全绿；
+- E2E 冒烟脚本 `service/scripts/e2e-smoke.sh`（12 场景 **61 断言**）全绿；
+- 环境重置脚本 `service/scripts/e2e-reset.sh` 增加孤儿沙箱进程清理（PPID=1），解决 SIGKILL 后沙箱端口/H2 锁污染导致的"端口探测超时"（500 被映射为 400）；
+- 前端 17 单测 + `npm run build` 通过（未改动前端代码）。
+
+### 文档
+- 新增 `docs/02-任务规格与详细提示词.md`（任务规格、分步提示词、验收清单、问题回归记录、测试资产）。
+
 ## v1.0（2026-11-03）
 
 ### 里程碑

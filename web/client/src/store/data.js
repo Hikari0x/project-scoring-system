@@ -5,8 +5,8 @@ import { useUserStore } from './user.js'
 // 数据层：全部由后端接口驱动。
 // - projects：后端已带派生字段（n、F、runStatus/runPort、templateItems、评测分等，角色裁剪由后端完成）
 // - myScoreRows / mySummary：当前用户的“我的得分”
-// - ranking：全员累计准确度排名（仅管理员，后端 403 拦截）
-// - projectScores：各项目评分明细缓存（管理员项目结果页）
+// - ranking：全员累计准确度排名（仅教师，后端 403 拦截）
+// - projectScores：各项目评分明细缓存（教师项目结果页）
 // - myProjectScores：我在各项目的维度打分（预填打分表单）
 export const useDataStore = defineStore('data', {
   state: () => ({
@@ -23,7 +23,7 @@ export const useDataStore = defineStore('data', {
     // 项目列表（后端已带 n、F、runStatus 等），直接返回
     projectsWithMeta: (s) => s.projects,
 
-    // 某项目评分明细（管理员查看），返回加权总分数组（分布图用）
+    // 某项目评分明细（教师查看），返回加权总分数组（分布图用）
     scoresOfProject: (s) => (projectId) =>
       (s.projectScores[projectId] || []).map((r) => r.totalScore),
 
@@ -51,8 +51,8 @@ export const useDataStore = defineStore('data', {
       this.myScoreRows = me.rows || []
       this.mySummary = me.summary || { count: 0, accuracy: null }
       this.templates = templates || []
-      // 排名仅管理员可见：普通用户后端返回 403，跳过
-      if (user.role === 'admin') {
+      // 排名仅教师可见：学生后端返回 403，跳过
+      if (user.role === 'teacher') {
         this.ranking = (await api.getRanking()) || []
       }
       this.loaded = true
@@ -67,19 +67,19 @@ export const useDataStore = defineStore('data', {
       this.mySummary = me.summary || { count: 0, accuracy: null }
       this.projectScores = {} // 评分变了，明细缓存失效
       this.myProjectScores = {} // 我的维度打分缓存失效（后续按需重取）
-      if (user.role === 'admin') {
+      if (user.role === 'teacher') {
         this.ranking = (await api.getRanking()) || []
       }
     },
 
-    // 管理员添加 Git 项目
+    // 教师添加 Git 项目
     async importProject(payload) {
       const p = await api.importProject(payload)
       this.projects.push(p)
       return p
     },
 
-    // 管理员内部评测（≥60 发布 / <60 驳回）
+    // 教师内部评测（≥60 发布 / <60 驳回）
     async reviewProject(id, items, note) {
       const p = await api.reviewProject(id, { items, note })
       const i = this.projects.findIndex((x) => x.id === id)
@@ -125,7 +125,7 @@ export const useDataStore = defineStore('data', {
       await this.refresh()
     },
 
-    // 懒加载某项目评分明细（管理员项目结果页）
+    // 懒加载某项目评分明细（教师项目结果页）
     async ensureProjectScores(projectId) {
       if (this.projectScores[projectId]) return
       this.projectScores[projectId] = await api.getProjectScores(projectId)
