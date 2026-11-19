@@ -1,11 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '../store/user.js'
+import { readStoredUser } from '../store/user.js'
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/Login.vue'), meta: { public: true } },
   { path: '/', redirect: () => {
-      const raw = localStorage.getItem('ps_current_user')
-      const role = raw ? (JSON.parse(raw).role || '').toLowerCase() : null
+      // 经 readStoredUser 安全解析：localStorage 脏数据时按未登录回工作台选择页，不白屏
+      const stored = readStoredUser()
+      const role = (stored?.role || '').toLowerCase()
       return role === 'teacher' ? '/teacher/projects' : '/student/score'
   } },
   { path: '/teacher/projects', component: () => import('../views/teacher/Projects.vue'), meta: { role: 'teacher' } },

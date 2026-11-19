@@ -172,7 +172,8 @@ async function onSubmit(p) {
     projectTemplateItemId: item.id,
     value: st.values[item.id],
   }))
-  if (items.some((it) => it.value == null || it.value < 0 || it.value > 100)) {
+  // v-model.number 输入非法内容会得到 ''（空字符串绕过 == null 判断），必须 typeof 收紧
+  if (items.some((it) => typeof it.value !== 'number' || it.value < 0 || it.value > 100)) {
     toast('每个维度都需在 0~100 之间打分', 'error')
     return
   }

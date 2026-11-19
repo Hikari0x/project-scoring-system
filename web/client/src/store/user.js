@@ -1,10 +1,22 @@
 import { defineStore } from 'pinia'
 import { api, setToken } from '../api/index.js'
+import { useDataStore } from './data.js'
+
+// 安全读取 localStorage 中的用户缓存：JSON 脏数据（被改写/残留非法内容）时清理并按未登录处理，
+// 不让异常炸掉路由守卫或 store 初始化（那会直接白屏）
+export function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem('ps_current_user') || 'null')
+  } catch {
+    localStorage.removeItem('ps_current_user')
+    return null
+  }
+}
 
 // 登录态：当前用户 + JWT，持久化到 localStorage
 export const useUserStore = defineStore('user', {
   state: () => ({
-    currentUser: JSON.parse(localStorage.getItem('ps_current_user') || 'null'),
+    currentUser: readStoredUser(),
   }),
   getters: {
     isLogin: (s) => !!s.currentUser,
@@ -32,6 +44,9 @@ export const useUserStore = defineStore('user', {
       setToken('')
       this.currentUser = null
       localStorage.removeItem('ps_current_user')
+      // 清掉上一账号的项目 / 我的得分 / 排名等缓存：否则换账号登录后 data store 的
+      // loaded 仍为 true，各页面跳过加载直接展示上一个用户的隐私数据
+      useDataStore().$reset()
     },
   },
 })

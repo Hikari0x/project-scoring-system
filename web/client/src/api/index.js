@@ -16,6 +16,16 @@ export function getToken() {
   return _token
 }
 
+// 401 统一处理回调：由 main.js 注入（避免 api ↔ router/store 循环依赖）。
+// 登录/注册接口的 401 是业务错误（密码错/身份不符），由调用方展示，不走全局拦截。
+let _onUnauthorized = null
+
+export function setUnauthorizedHandler(fn) {
+  _onUnauthorized = fn
+}
+
+const isAuthPath = (p) => p === '/login' || p === '/auth/register'
+
 async function req(path, { method = 'GET', body } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   if (_token) headers.Authorization = `Bearer ${_token}`
@@ -27,7 +37,8 @@ async function req(path, { method = 'GET', body } = {}) {
       headers,
       body: body ? JSON.stringify(body) : undefined,
     })
-  } catch {
+  } catch (e) {
+    console.error('网络请求异常：', e)
     throw new Error('网络异常，请确认后端服务已启动（:8180）')
   }
 
@@ -38,6 +49,10 @@ async function req(path, { method = 'GET', body } = {}) {
     /* 非 JSON 响应 */
   }
   if (!res.ok || !json || json.code !== 0) {
+    // 业务接口 401 = 登录过期/令牌无效：全局登出并回登录页，用户不用停在页面里反复报错
+    if (res.status === 401 && !isAuthPath(path) && _onUnauthorized) {
+      _onUnauthorized()
+    }
     const err = new Error(json?.message || `请求失败（HTTP ${res.status}）`)
     err.status = res.status
     throw err

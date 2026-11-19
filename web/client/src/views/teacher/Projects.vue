@@ -187,7 +187,9 @@
         </div>
         <div class="modal-actions">
           <button class="btn btn-ghost" @click="reviewing = null">取消</button>
-          <button class="btn btn-primary" :disabled="reviewing" @click="doReview">提交评测</button>
+          <button class="btn btn-primary" :disabled="reviewSubmitting" @click="doReview">
+            {{ reviewSubmitting ? '提交中…' : '提交评测' }}
+          </button>
         </div>
       </div>
     </div>
@@ -277,6 +279,9 @@ const weightForm = reactive({}) // templateItemId -> weight
 
 const reviewing = ref(null) // Project
 const reviewForm = reactive({}) // projectTemplateItemId -> value
+// 提交中标志：按钮禁用与文案跟随它；reviewing 是弹窗打开标志（持有 Project 对象，恒 truthy），
+// 此前误用 reviewing 做禁用条件导致"提交评测"按钮永远点不了
+const reviewSubmitting = ref(false)
 const reviewNote = ref('')
 
 const stopping = ref(null) // {id, title}
@@ -378,21 +383,26 @@ function openReview(p) {
   })
 }
 async function doReview() {
+  if (reviewSubmitting.value) return
   const p = reviewing.value
   const items = p.templateItems.map((item) => ({
     projectTemplateItemId: item.id,
     value: reviewForm[item.id],
   }))
-  if (items.some((it) => it.value == null || it.value < 0 || it.value > 100)) {
+  // v-model.number 输入非法内容会得到 ''（空字符串绕过 == null 判断），必须 typeof 收紧
+  if (items.some((it) => typeof it.value !== 'number' || it.value < 0 || it.value > 100)) {
     toast('每个维度都需在 0~100 之间打分', 'error')
     return
   }
+  reviewSubmitting.value = true
   try {
     const updated = await store.reviewProject(p.id, items, reviewNote.value)
     toast(updated.status === 'PENDING' ? '评测通过，已发布到测试列表' : '评测未达标，已驳回（可重评）')
     reviewing.value = null
   } catch (e) {
     toast(e.message || '评测失败', 'error')
+  } finally {
+    reviewSubmitting.value = false
   }
 }
 
@@ -437,9 +447,15 @@ function onClose(p) {
 }
 const closing = ref(null)
 async function doClose() {
-  await store.closeScoring(closing.value.id)
-  closing.value = null
-  toast('已关闭评分，F 已冻结并计算学生准确度')
+  // 无 try/catch 时接口失败会卡住确认弹窗且抛 unhandled rejection
+  try {
+    await store.closeScoring(closing.value.id)
+    toast('已关闭评分，F 已冻结并计算学生准确度')
+  } catch (e) {
+    toast(e.message || '关闭失败', 'error')
+  } finally {
+    closing.value = null
+  }
 }
 
 async function onRun(p) {
@@ -458,9 +474,15 @@ function onStop(p) {
   stopping.value = { id: p.id, title: p.title }
 }
 async function doStop() {
-  await store.stopProject(stopping.value.id)
-  stopping.value = null
-  toast('沙箱已回收')
+  // 无 try/catch 时接口失败会卡住确认弹窗且抛 unhandled rejection
+  try {
+    await store.stopProject(stopping.value.id)
+    toast('沙箱已回收')
+  } catch (e) {
+    toast(e.message || '回收失败', 'error')
+  } finally {
+    stopping.value = null
+  }
 }
 
 // ---------- 教师参与评分 ----------
@@ -488,7 +510,7 @@ async function doScore(p) {
     projectTemplateItemId: item.id,
     value: scoreForm[p.id][item.id],
   }))
-  if (items.some((it) => it.value == null || it.value < 0 || it.value > 100)) {
+  if (items.some((it) => typeof it.value !== 'number' || it.value < 0 || it.value > 100)) {
     toast('每个维度都需在 0~100 之间打分', 'error')
     return
   }
