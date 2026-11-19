@@ -17,13 +17,15 @@ spring:
     show-sql: false
   h2:
     console:
-      enabled: true
+      # 生产环境设 H2_CONSOLE_ENABLED=false 关闭控制台（SecurityConfig 会同步收回放行）
+      enabled: ${H2_CONSOLE_ENABLED:true}
       path: /h2-console
 
 app:
   jwt:
-    # 生产环境务必通过环境变量注入强随机密钥
-    secret: ${APP_JWT_SECRET:project-scoring-system-demo-secret-key-please-change-in-production-0123456789}
+    # 生产环境务必通过环境变量注入 ≥32 字节强随机密钥；
+    # 未设置时启动会生成临时随机密钥（重启后所有已签发令牌失效）并打 WARN 日志，源码中不再内置任何固定密钥。
+    secret: ${APP_JWT_SECRET:}
     expire-minutes: 1440
   seed:
     # 演示数据（10 位演示用户 + 2 个演示项目 + 配套评分），对应实操手册的 Mock 数据要求。

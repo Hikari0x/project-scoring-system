@@ -22,8 +22,11 @@ import java.util.Set;
 @RestController
 public class RunProxyController {
 
+    // authorization 必须剥离：沙箱里跑的是学生导入的任意代码，透传会把教师/学生 JWT
+    // 泄漏给被测项目（记录请求头即可窃取令牌提权）。cookie 不剥离——沙箱自身的登录态依赖它。
     private static final Set<String> SKIP_REQUEST_HEADERS = Set.of(
-            "host", "connection", "content-length", "accept-encoding", "content-encoding", "transfer-encoding");
+            "host", "connection", "content-length", "accept-encoding", "content-encoding", "transfer-encoding",
+            "authorization");
     private static final Set<String> SKIP_RESPONSE_HEADERS = Set.of(
             "connection", "content-length", "transfer-encoding");
 

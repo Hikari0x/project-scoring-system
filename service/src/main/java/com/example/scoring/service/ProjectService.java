@@ -132,7 +132,8 @@ public class ProjectService {
         return toView(projectRepository.save(project), true);
     }
 
-    @Transactional(readOnly = true)
+    // 不能标 readOnly：expireIfNeeded 会把到期项目落库为 FINISHED（只读事务下 save 静默丢失）
+    @Transactional
     public ProjectView view(Long projectId, boolean admin, Long userId) {
         Project p = requireProject(projectId);
         expireIfNeeded(p);
