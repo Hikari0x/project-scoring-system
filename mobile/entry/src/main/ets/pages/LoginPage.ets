@@ -21,7 +21,7 @@ interface RoleOption {
  * 登录 / 注册页（版式与 Web 端 Login.vue 对齐）。
  * - 身份选择与后端 LoginRequest.role 对齐：STUDENT / TEACHER；
  * - 前端先做输入校验（账号 ≤20、密码 4~20、注册确认密码一致），无效请求不发网络；
- * - 学生身份下可切换登录 / 注册模式；教师登录后在本页提示"管理功能请在 Web 端使用"；
+ * - 学生身份下可切换登录 / 注册模式；登录后按角色路由：教师 → 教师工作台，学生 → 项目列表；
  * - 学生注册成功即登录。
  */
 @Entry
@@ -34,16 +34,11 @@ struct LoginPage {
   @State isRegister: boolean = false;
   @State busy: boolean = false;
   @State error: string = '';
-  @State teacherNotice: boolean = false;
 
   private readonly roleOptions: RoleOption[] = [
     { value: ROLE_TEACHER, label: '教师', icon: '师', desc: '发布项目 · 开启评分 · 查看结果' },
     { value: ROLE_STUDENT, label: '学生', icon: '生', desc: '参与评分 · 查看我的得分' }
   ];
-
-  aboutToAppear(): void {
-    this.teacherNotice = AuthStore.isLogin && AuthStore.role === 'teacher';
-  }
 
   // 注意：V1 @Component 中不能定义 getter 访问器（ArkTS 转换会丢弃，存在运行时风险），
   // 一律用普通成员方法。
@@ -122,8 +117,8 @@ struct LoginPage {
         ? await ApiService.register(name, this.password)
         : await ApiService.login(name, this.password, this.role);
       await AuthStore.saveLogin(resp);
-      if (!this.isRegister && (resp.user.role || '').toLowerCase() === ROLE_TEACHER.toLowerCase()) {
-        this.teacherNotice = true;
+      if ((resp.user.role || '').toLowerCase() === ROLE_TEACHER.toLowerCase()) {
+        this.getUIContext().getRouter().replaceUrl({ url: 'pages/teacher/TeacherWorkbenchPage' });
         return;
       }
       this.getUIContext().getRouter().replaceUrl({ url: 'pages/ProjectListPage' });
@@ -132,11 +127,6 @@ struct LoginPage {
     } finally {
       this.busy = false;
     }
-  }
-
-  private async logout(): Promise<void> {
-    await AuthStore.logout();
-    this.teacherNotice = false;
   }
 
   build() {
@@ -149,25 +139,12 @@ struct LoginPage {
         .fontSize(14)
         .fontColor(COLOR.textLight)
 
-      if (this.teacherNotice) {
-        Column({ space: 12 }) {
-          Text('管理功能请在 Web 端使用')
-            .fontSize(16)
-            .fontColor(COLOR.text)
-          Text('项目发布、内部评测、结果查看与教师账号管理均在网页端完成。')
-            .fontSize(13)
-            .fontColor(COLOR.textLight)
-            .textAlign(TextAlign.Center)
-          Button('退出登录')
-            .onClick(() => { this.logout(); })
-        }
-      } else {
-        Row({ space: 10 }) {
-          ForEach(this.roleOptions, (option: RoleOption) => {
-            this.roleCard(option.value, option.label, option.icon, option.desc)
-          }, (option: RoleOption) => option.value)
-        }
-        .width('100%')
+      Row({ space: 10 }) {
+        ForEach(this.roleOptions, (option: RoleOption) => {
+          this.roleCard(option.value, option.label, option.icon, option.desc)
+        }, (option: RoleOption) => option.value)
+      }
+      .width('100%')
 
         Text(this.roleTip())
           .fontSize(13)
@@ -253,7 +230,6 @@ struct LoginPage {
           .fontSize(12)
           .fontColor(COLOR.textLight)
           .textAlign(TextAlign.Center)
-      }
     }
     .width('100%')
     .height('100%')

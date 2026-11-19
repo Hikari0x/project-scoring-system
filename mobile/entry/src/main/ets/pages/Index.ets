@@ -7,7 +7,7 @@ const TAG: string = 'Index';
 
 /**
  * 入口：先初始化登录态，再按身份路由。
- * 未登录 / 教师 → 登录页（教师在登录页提示去 Web 端）；学生 → 项目列表。
+ * 未登录 → 登录页；教师 → 教师工作台；学生 → 项目列表。
  * 登录态读取失败时按未登录处理，不让用户卡在空白启动页。
  */
 @Entry
@@ -32,8 +32,12 @@ struct Index {
 
   private routeByAuth(): void {
     const router = this.getUIContext().getRouter();
-    if (!AuthStore.isLogin || AuthStore.role === 'teacher') {
+    if (!AuthStore.isLogin) {
       router.replaceUrl({ url: 'pages/LoginPage' });
+      return;
+    }
+    if (AuthStore.role === 'teacher') {
+      router.replaceUrl({ url: 'pages/teacher/TeacherWorkbenchPage' });
       return;
     }
     router.replaceUrl({ url: 'pages/ProjectListPage' });

@@ -5,6 +5,12 @@
     "pages/ProjectListPage",
     "pages/ProjectDetailPage",
     "pages/ScorePage",
-    "pages/MinePage"
+    "pages/MinePage",
+    "pages/teacher/TeacherWorkbenchPage",
+    "pages/teacher/TeacherImportPage",
+    "pages/teacher/TeacherReviewPage",
+    "pages/teacher/TeacherRankingPage",
+    "pages/teacher/TeacherAccountsPage",
+    "pages/teacher/ProjectScoresPage"
   ]
 }

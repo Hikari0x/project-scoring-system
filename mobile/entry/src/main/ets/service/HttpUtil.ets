@@ -1,7 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { API_BASE } from '../config/ApiConfig';
-import { ApiResponse, LoginRequest, RegisterRequest } from '../model/Types';
+import { ApiResponse, RequestBody } from '../model/Types';
 import { Logger } from '../common/Logger';
 import { CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS } from '../common/Constants';
 
@@ -19,7 +19,7 @@ export class HttpError extends Error {
 
 export interface RequestOptions {
   method?: http.RequestMethod;
-  body?: LoginRequest | RegisterRequest;
+  body?: RequestBody;
   token?: string;
 }
 
