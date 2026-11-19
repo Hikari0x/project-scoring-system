@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -71,10 +72,15 @@ public class ProjectImportService {
         ScoreTemplate template = templateRepository.findById(request.templateId())
                 .orElseThrow(() -> new BusinessException(400, "评分模板不存在"));
 
+        String repoUrl = request.repoUrl().trim();
+        // 标题/描述选填：标题留空取仓库地址最后一段；描述留空等 clone 后读 README 首段
+        String title = isBlank(request.title()) ? repoNameFromUrl(repoUrl) : request.title().trim();
+        String description = isBlank(request.description()) ? null : request.description().trim();
+
         Project project = new Project();
-        project.setTitle(request.title().trim());
-        project.setDescription(request.description().trim());
-        project.setRepoUrl(request.repoUrl().trim());
+        project.setTitle(title);
+        project.setDescription(description != null ? description : "");
+        project.setRepoUrl(repoUrl);
         project.setStatus(ProjectStatus.IMPORTED);
         project.setPublisher(admin);
         project.setTemplate(template);
@@ -85,17 +91,80 @@ public class ProjectImportService {
 
         Path workspace = Paths.get(dataDir, String.valueOf(project.getId()), "workspace");
         try {
-            cloneRepository(request.repoUrl().trim(), workspace);
+            cloneRepository(repoUrl, workspace);
         } catch (Exception e) {
             projectRepository.delete(project);
             log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
             throw new BusinessException(400, "Git 仓库克隆失败：" + e.getMessage());
         }
 
+        // 描述未手动填写：尝试读仓库 README 首段文字作为简介
+        if (description == null) {
+            String readmeSummary = readReadmeSummary(workspace);
+            project.setDescription(readmeSummary != null ? readmeSummary : "（暂无简介，可查看仓库 README）");
+        }
+
         project.setSourcePath(workspace.toAbsolutePath().normalize().toString());
         project.setRunCommand(detectRunCommand(workspace));
         createSnapshot(project, template, request.weights());
         return projectRepository.save(project);
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /**
+     * 从 Git 地址解析仓库名作为标题：取最后一段路径（同时兼容 https://…/repo.git、
+     * git@host:group/repo.git、本地路径 …/repo），去掉 .git 后缀；解析不出时要求手动填写。
+     */
+    String repoNameFromUrl(String repoUrl) {
+        String s = repoUrl.trim();
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        int cut = Math.max(s.lastIndexOf('/'), s.lastIndexOf(':'));
+        String name = cut >= 0 ? s.substring(cut + 1) : s;
+        if (name.endsWith(".git")) {
+            name = name.substring(0, name.length() - 4);
+        }
+        if (name.isBlank()) {
+            throw new BusinessException(400, "无法从仓库地址解析项目名，请手动填写项目标题");
+        }
+        return name.length() > 128 ? name.substring(0, 128) : name;
+    }
+
+    /**
+     * 读仓库 README 首段文字作为项目简介：跳过标题、徽章、HTML、分隔线等装饰行，
+     * 取第一行不少于 4 个字符的正文；无可用内容返回 null。超 512KB 的 README 直接跳过。
+     */
+    String readReadmeSummary(Path workspace) {
+        for (String name : new String[]{"README.md", "readme.md", "README.rst", "README.txt", "README"}) {
+            Path f = workspace.resolve(name);
+            if (!Files.isRegularFile(f)) {
+                continue;
+            }
+            try {
+                if (Files.size(f) > 512 * 1024) {
+                    continue;
+                }
+                for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                    String t = line.trim();
+                    if (t.length() < 4) {
+                        continue;
+                    }
+                    char c = t.charAt(0);
+                    if (c == '#' || c == '!' || c == '[' || c == '<' || c == '-'
+                            || c == '=' || c == '`' || c == '>' || c == '|') {
+                        continue; // Markdown 标题/徽章/HTML/分隔线/引用/代码/表格
+                    }
+                    return t.length() > 200 ? t.substring(0, 200) + "…" : t;
+                }
+            } catch (IOException ignored) {
+                // 编码异常等读不了就跳过该文件
+            }
+        }
+        return null;
     }
 
     /** git clone --depth 1；失败抛异常。 */
