@@ -121,14 +121,16 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void applyLegacyRoleUpdates() {
-        int teachers = jdbcTemplate.update("update users set role='TEACHER' where role='ADMIN'");
-        int students = jdbcTemplate.update("update users set role='STUDENT' where role='USER'");
+        int teachers = jdbcTemplate.update("update users set role=? where role=?", "TEACHER", "ADMIN");
+        int students = jdbcTemplate.update("update users set role=? where role=?", "STUDENT", "USER");
         if (teachers + students > 0) {
             log.info("角色口径迁移完成：ADMIN→TEACHER {} 条，USER→STUDENT {} 条", teachers, students);
         }
         // 展示名同步：历史库里的"演示用户NN""管理员"改为"演示学生NN""教师"
-        int renamed = jdbcTemplate.update("update users set name = replace(name, '演示用户', '演示学生') where name like '演示用户%'");
-        renamed += jdbcTemplate.update("update users set name='教师' where username='lht' and name='管理员'");
+        int renamed = jdbcTemplate.update("update users set name = replace(name, ?, ?) where name like ?",
+                "演示用户", "演示学生", "演示用户%");
+        renamed += jdbcTemplate.update("update users set name=? where username=? and name=?",
+                "教师", "lht", "管理员");
         if (renamed > 0) {
             log.info("展示名同步完成：{} 条", renamed);
         }
