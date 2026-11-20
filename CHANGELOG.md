@@ -2,6 +2,81 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.10 · 运行环境容器化（Docker）+ 项目删除 + 打分输入钳位（2026-11-20）
+
+### 1. 沙箱进程池 → Docker 容器（核心）
+
+| 内容 | 说明 |
+|---|---|
+| `DockerContainerRunner`（新） | docker CLI 统一封装：镜像/容器命名 `scoring-p{id}`（前缀可配 `app.run.container-prefix`，E2E 用 `scoring-e2e-p` 隔离）、构建/启停/静默清理、输出统一追加 `run.log`、`dockerAvailable()` 探测（未启动返回 503 提示 `colima start`） |
+| `DockerfileGenerator`（新） | 按技术栈生成 `scoring.Dockerfile`（产物在 `data/projects/{id}/`，不在源码目录）：Node 分层缓存 / Maven·Gradle 多阶段构建（jar 排除 sources·plain）/ Python slim / 静态站 alpine；首次构建前写 `.dockerignore` |
+| `RunEnvService`（重写） | 编排：镜像即缓存（`docker image inspect` 判断，重复启动跳过构建）→ `docker run -d`（`--memory 1g --cpus 1.5` 可配，端口 `127.0.0.1:{port}` 仅回环防公网暴露）→ 健康探测 → RUNNING；**僵尸 RUNNING 自动纠正**（后端重启后 DB 与容器不一致时重置重启动） |
+| `SandboxProcessRunner`（删除） | 进程池方案整体移除；`SandboxWorkspaceManager` 同步精简（依赖准备/一次性库重置由容器文件系统一次性天然取代），目录定位/clone 职责保留 |
+| 配置 | `app.run.build-timeout-ms`（默认 10 分钟）替代 `prepare-timeout-ms`；新增 `container-memory/container-cpus/container-prefix/docker-info-timeout-ms` |
+
+代理模型不变：`RunProxyController` + 端口池 + `127.0.0.1:{port}` 转发；`run_command` 字段保留为导入时的技术栈识别元数据。
+
+### 2. 项目删除（教师，非内置）
+
+| 内容 | 说明 |
+|---|---|
+| `ProjectCleanupService`（新） | `DELETE /api/teacher/projects/{id}`（仅教师，内置 403）：容器日志留档 → 删容器/镜像 → 删本地 `data/projects/{id}` → DB 级联（评分明细→评分→维度快照→项目）；Docker 不可用时清理静默跳过，不阻断删除 |
+| 前端 | 教师项目列表行内"删除"按钮（内置不显示）+ ConfirmDialog 展示级联范围（含 N 条评分记录）；`api.deleteProject` / `store.deleteProject` |
+
+### 3. 打分输入钳位（修复 >100 可输入的体验问题）
+
+学生打分、教师参与评分、教师内部评测三处数字输入框 `@input` 即时钳位 0~100（`min/max` 属性只约束步进按钮，手输超界此前可放行）；提交前校验保留兜底，后端 `computeWeightedTotal` 校验不变。
+
+### 4. E2E 与文档
+
+- `e2e-reset.sh`：清理 `scoring-e2e-p*` 容器/镜像（替代原孤儿进程清理）；E2E 实例启动加 `--app.run.container-prefix` 隔离；
+- `docs/01-需求文档.md` §4.3 重写为容器方案（数据一次性/僵尸纠正/依赖环境/项目删除）；`docs/后端/01-开发文档.md` §7 重写（Dockerfile 模板表、新组件树、排障表）；`docs/后端/02-API文档.md` 新增 DELETE 接口、run/stop 描述更新；`docs/00-系统架构设计.md` ADR-003 重写 + 风险登记册更新；`docs/后端/06-高并发演进方案.md` P1-5 标记基础版落地（单机 Docker），K8s 进阶保留；`docs/03-部署与公网发布.md` 服务器 4核4G 起步 + 预装 Docker Engine；`web/Agent.md` 核心机制 #4 更新。
+
+### 验证
+
+- `mvn test`：30/30 通过；`npm run build`：通过；
+- 运行时全链路实测（macOS + colima 0.10.3 + Docker 29）：
+  - 内置图书系统：Docker 构建（阿里云 Maven 镜像源）→ 容器启动 → 健康探测（HTTP 首字节）→ RUNNING → 代理访问登录页 200；
+  - 镜像缓存：二次启动 9.7s（跳过构建，等应用真实就绪）；僵尸 RUNNING：外部强删容器后再次运行自动纠正（6.7s 恢复 RUNNING）；
+  - 静态站项目（python:3.12-alpine）：导入 → 运行 23s → 代理 200；
+  - 项目删除：容器/镜像/本地目录/DB 记录全部清理 ✓，代理返回 409 ✓；内置项目删除 403 ✓；学生删除 403 ✓；
+  - 停止：容器日志留档 run.log ✓，容器删除 ✓。
+
+## v1.9 · 需求设计：多类型项目支持（体验通道 + 体验凭证）+ 文档体系整理（2026-11-20）
+
+### 背景
+
+现有沙箱模型隐含假设"项目 = 一个 HTTP 服务"（`run_command` + `{port}` + 代理），只覆盖 Web 类课程项目；移动应用、桌面应用（含 macOS SwiftUI 等苹果平台应用）、库/CLI 等类型无法在线运行，学生退化为"只看简介打分"。本轮完成需求设计（**不写代码**），并同步整理文档体系。
+
+### 设计（需求权威：`docs/01-需求文档.md` §4.5）
+
+| 内容 | 说明 |
+|---|---|
+| 项目类型 `project_type` | WEB_SERVICE（默认/现状）、MOBILE_APP、DESKTOP_APP（含 macOS）、LIBRARY_CLI、OTHER；类型决定可用通道，不改评分状态机与 F/u 算法 |
+| 体验通道 ExperienceChannel | 一项目多通道：SANDBOX（✅现有沙箱收敛为通道之一，零迁移）/ ARTIFACT 构建产物下载（P1）/ MEDIA 演示视频与截图（P1）/ CODE 源码走查（P2）/ TERMINAL Web 终端（P3）；新表 `project_channels`，现有 run_* 字段保留为 SANDBOX 通道运行态 |
+| 体验凭证 ExperienceCredential | 防只看简介打分：埋点事件（SANDBOX_OPEN≥30s / ARTIFACT_DOWNLOAD / MEDIA_WATCH / FEEDBACK 运行反馈）记入 `experience_records`；`requires_experience` 维度未体验前前端置灰 + **后端提交二次校验拒绝**；凭证记录教师可见、不参与 F/u 计算；项目级开关默认开启 |
+| 苹果桌面应用路径 | 硬边界：服务器不代跑 macOS 应用（需 macOS+Xcode，不做 Mac 构建农场）；路径 = DESKTOP_APP → 教师上传 dmg/zip → 学生下载本地运行（iOS 课程学生自带 Mac 为基本盘）→ 运行反馈解锁打分 |
+| 技术栈识别扩展（P2） | go.mod / Cargo.toml / docker-compose.yml（compose 优先级最高，覆盖 90% 服务端栈的兜底）；与 06-高并发演进沙箱容器化（P1-5）衔接 |
+| 优先级 | P0 凭证机制 + 通道抽象 → P1 产物/媒体 → P2 识别扩展 + 容器化 → P3 Web 终端 |
+
+### 文档整理
+
+| 文档 | 改动 |
+|---|---|
+| `docs/01-需求文档.md` | 版本 v1.9：§1.2 补第 5 问题、§1.4 版本范围刷新、**新增 §4.5 多类型项目支持（4 小节）**、§6.6 新增规划表（project_channels / experience_records / requires_experience 等）、§9.2.1 验收清单（规划）、§9.3 已知边界更新 |
+| `docs/后端/01-开发文档.md` | 版本 v1.9：识别映射标注规划扩展、**新增 §14 多类型项目支持后端设计**（通道/凭证/埋点方案/与既有机制关系）、变更记录 |
+| `docs/前端/01-前端开发文档.md` | 版本 v1.9：§9 移动端章节改为现状（不再是"只规划"）、§9.1 新增 v1.9 对前端的影响（规划）、变更记录 |
+| `docs/移动端/01-移动端开发文档.md` | 版本头对齐 v1.8（正文 v1.8 内容此前已同步，仅版本行滞后） |
+| `web/Agent.md` | **重写为工作交接文档**：对齐教师/学生角色口径、v1.8 移动端现状、核心机制（F 可见性/维度快照/沙箱坑）、红线规则、三端开发验证命令、v1.9 设计指引、文档导航 |
+| `mobile/README.md` | 教师端 6 页 + 公共组件（PageLoad/Format/PageHeader/ListStateView）对齐 v1.8；目录结构、下一轮待接入刷新 |
+| `README.md` | 文档导航补 00-架构设计 / 05-运维手册 / web/Agent.md（交接入口）三行，需求/后端文档描述带出 v1.9 设计 |
+| **删除** `docs/02-任务规格与详细提示词.md` | v1.0 历史任务规格（提示词与回归记录），内容已被 CHANGELOG v1.2、后端/04-测试与运维.md 覆盖，保留误导新会话 |
+
+### 验证
+
+- 文档一致性自查：版本号（需求/后端/前端 v1.9、移动端 v1.8）、文档导航链接、CHANGELOG 条目与正文互引全部对齐；
+- 无代码改动，不涉及构建；实现轮（P0 起步：通道抽象 + 凭证机制）按本设计推进。
+
 ## v1.8 · 移动端代码质量优化：抽取公共加载/页头/状态组件（2026-11-20）
 
 ### 背景

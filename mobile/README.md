@@ -1,25 +1,21 @@
 # 移动端（mobile）
 
-鸿蒙 ArkTS 学生评委端（DevEco Studio，Stage 模型，SDK 26.0.0，HarmonyOS NEXT）。
+鸿蒙 ArkTS 学生评委端 + 教师轻管理端（DevEco Studio，Stage 模型，SDK 26.0.0，HarmonyOS NEXT）。
 
-> 移动端 = **学生评委端**：看项目 → 运行测试 → 维度打分 → 看成绩。管理功能留 Web 端（操作密集）。
+> 移动端 = **学生评委端 + 教师轻管理端**：学生看项目 → 运行测试 → 维度打分 → 看成绩；教师可导入项目、内部评测、开关评分、沙箱启停、查看排名与明细、管理教师账号（v1.6 起支持）。重度管理操作仍以 Web 端为主。详细设计见《docs/移动端/01-移动端开发文档.md》。
 
-## 当前进度（骨架 + 自测加固）
+## 当前进度（v1.8）
 
 ### 已实现
 
-- 工程壳：AppScope + entry 模块、六页路由登记、`ohos.permission.INTERNET` 权限、占位图标、备份 Ability；
-- 类型层 `model/Types.ets`：UserView / LoginResponse / ProjectView / 状态枚举 / 模板维度，与后端 DTO 对齐；
-- 网络层 `service/HttpUtil.ets`：`@kit.NetworkKit` http，Bearer 注入，统一响应包 `{ code, message, data }` 解析；
-- 登录态 `store/AuthStore.ets`：Preferences 持久化 token + 当前用户；
-- 接口层 `service/ApiService.ets`：login / register / listProjects（其余接口留桩注释）；
-- 页面：
-  - `Index`：初始化登录态后按身份路由；
-  - `LoginPage`：双身份卡片（图标 + 职责描述）+ 账号密码登录 / 学生注册双模式（确认密码），版式与 Web 端 Login.vue 对齐；教师登录后提示去 Web 端；
-  - `ProjectListPage`：下拉刷新 + 项目卡片（人数 / 最终成绩 F + 状态提示 / 评分截止时间 / 沙箱状态标签只读，文案对齐 Web 端 Score.vue）+ 我的得分入口 + 退出登录；
-  - `ProjectDetailPage` / `ScorePage` / `MinePage`：占位页，下一轮接入。
+- 工程壳：AppScope + entry 模块、路由登记、`ohos.permission.INTERNET` 权限、备份 Ability；
+- 类型层 `model/Types.ets` / 网络层 `service/HttpUtil.ets` / 登录态 `store/AuthStore.ets` / 接口层 `service/ApiService.ets`（学生 + 教师/通用共 14+ 接口）；
+- 公共层（v1.8 抽取）：`common/PageLoad.ets`（LoadGuard 请求竞态守卫 + errText/isUnauthorized）、`common/Format.ets`（日期/分数工具）、`components/PageHeader.ets`（标准页头）、`components/ListStateView.ets`（列表四分支：加载/错误/空态/内容）、`components/ActionChip.ets`、`components/StatusTag.ets`；
+- 学生端（部分）：`LoginPage`（双身份卡片 + 登录/注册）、`ProjectListPage`（下拉刷新 + 卡片 + 我的得分入口）；
+- 教师端（已实现）：`TeacherWorkbenchPage`（工作台：全状态项目卡片 + 按状态操作）、`TeacherImportPage`（导入 + 模板权重微调）、`TeacherReviewPage`（内部评测 ≥60 发布）、`TeacherRankingPage`（学生排名）、`TeacherAccountsPage`（教师账号）、`ProjectScoresPage`（评分明细，v1.8 补齐竞态守卫与下拉刷新）；
+- 占位待接入：`ProjectDetailPage` / `ScorePage` / `MinePage`（学生端 3 页，见"下一轮待接入"）。
 
-### 本轮加固（健壮性 / 防误触 / 规范）
+### 健壮性约定（历史轮次沉淀，新页面必须遵守）
 
 - **401 文案保真**：优先展示后端 `message`（如"账号或密码错误"），不再被前端统一覆盖成"登录已过期"；
 - **登录过期联动登出**：列表页遇 401 自动清登录态并回登录页，不会卡在内页；
@@ -68,19 +64,26 @@ entry/src/main/ets/
 ├── common/
 │   ├── Logger.ets              # hilog 封装（禁记敏感信息）
 │   ├── Constants.ets           # 角色 / 长度 / 超时 / 键名
-│   └── Theme.ets               # 色板（对齐 Web 端 theme.css）
+│   ├── Theme.ets               # 色板（对齐 Web 端 theme.css）
+│   ├── Format.ets              # 日期时间格式化 / 分数工具
+│   └── PageLoad.ets            # LoadGuard 请求竞态守卫 + errText / isUnauthorized
 ├── model/Types.ets
 ├── store/AuthStore.ets
 ├── service/HttpUtil.ets
-├── service/ApiService.ets
-├── components/StatusTag.ets    # 状态标签，配色与 Web 端对齐
+├── service/ApiService.ets      # 学生 + 教师/通用接口封装
+├── components/
+│   ├── StatusTag.ets           # 状态标签（配色对齐 Web 端）
+│   ├── ActionChip.ets          # 轻量操作按钮
+│   ├── PageHeader.ets          # 子页面标准页头：返回 + 标题
+│   └── ListStateView.ets       # 列表四分支：加载 / 错误重试 / 空态 / 内容
 └── pages/
-    ├── Index.ets
+    ├── Index.ets               # 按角色路由：教师 → 工作台，学生 → 项目列表
     ├── LoginPage.ets
     ├── ProjectListPage.ets
-    ├── ProjectDetailPage.ets
-    ├── ScorePage.ets
-    └── MinePage.ets
+    ├── ProjectDetailPage.ets   # 占位
+    ├── ScorePage.ets           # 占位
+    ├── MinePage.ets            # 占位
+    └── teacher/                # 教师端 6 页：工作台 / 导入 / 内部评测 / 排名 / 账号 / 评分明细
 ```
 
 ## 在 DevEco Studio 中打开
@@ -119,4 +122,4 @@ App 图标为本地参考工程复制的占位图（background / foreground / st
 - `ProjectDetailPage`：项目详情 + `Web` 组件内嵌沙箱 `/api/projects/{id}/run/`；
 - `ScorePage`：按模板渲染维度表单，提交 `POST /api/scores`，进入前拉取 `my-score` 预填；
 - `MinePage`：`GET /api/users/me/score` 个人成绩与打分准确度；
-- 沙箱启动 / 回收、模板列表、项目评分明细接口封装。
+- 沙箱启动 / 回收接口封装。

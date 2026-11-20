@@ -51,6 +51,7 @@
               min="0"
               max="100"
               placeholder="0~100"
+              @input="clampInput(scoring[p.id].values, item.id)"
             />
           </div>
           <div class="score-actions">
@@ -127,6 +128,13 @@ const accOf = (p) => Math.max(0, 100 - Math.abs(store.myScoreOf(p.id) - p.F)).to
 // 后端 LocalDateTime 带微秒，页面只展示到分钟（YYYY-MM-DD HH:mm）
 const fmtDeadline = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '')
 const runUrl = (id) => `/api/projects/${id}/run/`
+
+// 输入即钳位到 0~100：min/max 属性只约束步进按钮，手输超界仍放行，这里兜底修正
+function clampInput(values, itemId) {
+  const v = values[itemId]
+  if (typeof v !== 'number' || Number.isNaN(v)) return
+  values[itemId] = Math.min(100, Math.max(0, v))
+}
 
 // 预填我已打的维度分
 async function prefillScoring() {

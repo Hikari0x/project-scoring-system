@@ -10,17 +10,16 @@ echo "[reset] kill port $PORT ..."
 for pid in $(lsof -ti:"$PORT" 2>/dev/null || true); do kill -9 "$pid" 2>/dev/null || true; done
 sleep 1
 
-# 清理孤儿沙箱进程（父进程已死、PPID=1 的 library-system）：SIGKILL 评分实例不会触发 @PreDestroy，
-# 其沙箱子进程会占住端口与共享 H2 data/demo 文件锁，导致下次启动"端口探测超时"。
-# 只杀 PPID=1 的真孤儿；用户 8180 实例的存活沙箱（PPID 为用户进程）不受影响。
-echo "[reset] kill orphan sandbox processes (PPID=1) ..."
-for pid in $(pgrep -f "library-system-1.0.0.jar" 2>/dev/null || true); do
-  ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
-  if [ "$ppid" = "1" ]; then
-    kill -9 "$pid" 2>/dev/null || true
-    echo "[reset] killed orphan sandbox pid=$pid"
-  fi
-done
+# 清理 E2E 遗留容器（SIGKILL 评分实例不会触发 @PreDestroy，容器不会自行退出）。
+# E2E 实例的容器/镜像统一用 scoring-e2e-p 前缀（启动参数 --app.run.container-prefix），
+# 与用户 8180 实例（scoring-p 前缀）在同一 Docker daemon 下互不干扰。
+echo "[reset] remove leftover e2e containers ..."
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  docker ps -aq --filter "name=scoring-e2e-p" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  docker images --format "{{.Repository}}" | grep "^scoring-e2e-p" | xargs -r docker rmi -f >/dev/null 2>&1 || true
+else
+  echo "[reset] docker not running, skip container cleanup"
+fi
 
 cd "$SERVICE_DIR"
 echo "[reset] clean test db + sandbox data ..."
@@ -42,6 +41,7 @@ nohup "$JAVA_HOME/bin/java" -jar target/project-scoring-system-service-1.0.0.jar
   --server.port="$PORT" \
   --spring.datasource.url="jdbc:h2:file:./data/scoring-e2e" \
   --app.run.data-dir=./data/projects-e2e \
+  --app.run.container-prefix=scoring-e2e-p \
   --app.seed.demo=false \
   > data/e2e-server.log 2>&1 &
 

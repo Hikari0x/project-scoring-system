@@ -1,105 +1,95 @@
-# 项目评分系统
+# 项目评分系统 · 工作交接文档
+
+> 本文是新会话/新成员的**第一入口**：先读本文，再按需深入 `docs/` 各文档。
+> 更新约定：每轮迭代结束同步本文（角色/结构/进度/命令），详细变更一律记 `CHANGELOG.md`。
 
 ## 项目简介
 
 - **name**: 项目评分系统
-- **description**: 项目评分管理平台（三端：Web 管理/评分 + Spring Boot 后端 + 鸿蒙移动端学生评委端；管理员发布/导入项目，学生注册打分，双向评分）
-- **version**: 1.0.0
+- **description**: 高校课程项目评审平台（三端：Web + Spring Boot 后端 + 鸿蒙移动端）。教师导入真实项目并内部评测发布，学生在线运行测试并按维度打分，系统计算最终成绩 F 与每位评委的准确度 u，双向评分。
+- **version**: v1.8（v1.9 多类型项目支持设计中）
+
+## 三端结构
+
+```
+project-scoring-system/
+├── web/client/     # 前端：Vue 3 + Vite 5 + Pinia + Vue Router 4，端口 5173
+├── service/        # 后端：Spring Boot 3.5 + Java 21 + JPA + H2 + JWT，端口 8180
+├── mobile/         # 移动端：鸿蒙 ArkTS + ArkUI（Stage 模型，HarmonyOS NEXT）
+├── sandbox-apps/   # 内置示例项目（独立 Maven 工程，被沙箱启动，不参与后端构建）
+└── docs/           # 文档（三端统一管理，见下方文档导航）
+```
 
 ## 技术栈
 
-- **前端框架**: Vue 3 (Composition API, `<script setup>`)
-- **构建**: Vite 5.x
-- **语言**: JavaScript
-- **路由**: Vue Router v4
-- **状态管理**: Pinia
-- **后端**: Spring Boot 3.5 + Java 21 + JPA + H2 + JWT
-- **移动端(规划)**: ArkTS + ArkUI（Stage 模型），DevEco Studio 5.x，HarmonyOS NEXT（学生评委端，最后开发）
-- **前端-后端**: `/api` 直连（开发时 Vite 代理到 :8180），不再使用 Mock
+| 端 | 技术 |
+|---|---|
+| Web | Vue 3（Composition API，`<script setup>`，JavaScript）+ Vite 5 + Vue Router 4 + Pinia；`/api` 经 Vite 代理直连后端（无 Mock） |
+| 后端 | Spring Boot 3.5 + Java 21 + JPA + H2（`MODE=MySQL`）+ Spring Security + JWT（jjwt 0.12）+ BCrypt |
+| 移动端 | ArkTS + ArkUI（Stage 模型），DevEco Studio 5.x，SDK 26.0.0，HarmonyOS NEXT |
 
-## 项目角色
+## 角色与账号
 
-### 评委
-- 浏览项目
-- 为项目打分
+| 角色 | 职责 | 使用端 | 演示账号 |
+|---|---|---|---|
+| 教师 TEACHER | 导入项目、内部评测发布、开关评分、查看结果/排名/明细、建教师账号 | Web + 移动端（轻管理） | `lht / 123456` |
+| 学生 STUDENT | 浏览已发布项目、运行测试、按维度打分、看我的得分 | Web + 移动端 | `demo01`~`demo10 / 123456` |
 
-### 管理员
-- 发布项目
-- 获取评分
+- 登录页双身份选择（教师/学生），身份与账号不符由后端校验提示（403）；
+- 学生自助注册（注册即登录）；教师只能由教师创建；
+- 演示数据开关：`app.seed.demo` / 环境变量 `APP_SEED_DEMO`（默认 true，随启动生成 2 个演示项目）。
 
+## 核心机制（必须了解）
 
+1. **双向评分**：项目最终成绩 F = 全员加权总分平均；评委准确度 u = `max(0, 100−|S−F|)`；公式权威在 `service/.../algorithm/ScoreCalculator.java`（纯函数可单测），前端 `web/client/src/lib/score.js` 为展示对照副本——**改公式两侧同改**。
+2. **维度快照**：导入时从模板复制维度+权重固化到项目，后续改模板不影响已发布项目。
+3. **F 可见性**：FINISHED 公布冻结；SCORING 教师实时可见、学生仅本人已提交后可见（防照抄）；PENDING 不可见。
+4. **运行环境（Docker 容器，v1.10）**：按技术栈生成 `scoring.Dockerfile` → `docker build`（镜像即缓存）→ `docker run`（`--memory/--cpus` 限额，端口 `127.0.0.1:{port}` 仅回环）→ 端口池 18000~18100 → `/api/projects/{id}/run/**` 反代；打分与容器回收解耦；宿主机需 Docker（macOS：`colima start`；未启动时后端正常，仅运行测试报 503）。项目删除（`ProjectCleanupService`）级联清理容器/镜像/源码/评分。
+5. **权限**：后端 `@PreAuthorize` 是唯一权威，前端/移动端拦截只做体验。
+6. **v1.9 设计中（未实现）**：多类型项目支持——项目类型分类（Web/移动/桌面/CLI/其他）、体验通道（沙箱/构建产物/演示媒体/源码走查/Web 终端）、体验凭证（未体验锁定实际维度，防只看简介打分）。设计见 `docs/01-需求文档.md` §4.5。
 
 ## 红线规则（测试失败标准）
 
-以下情况视为功能缺陷，必须修复：
-
-- ❌ **角色权限混乱**：评委看到管理员的发布项目功能
-- ❌ **页面无响应式**：1024px以下布局崩溃
-- ❌ **表单无验证**：空提交、格式错误
-- ❌ **无空状态**：列表空时白屏
-- ❌ **无加载状态**：接口调用无loading
-- ❌ **路由跳转报错**
-- ❌ **Console有error级别日志**
+- ❌ 角色权限混乱：学生看到教师功能，或接口 403 缺失
+- ❌ 页面无响应式：1024px 以下布局崩溃
+- ❌ 表单无验证：空提交、格式错误直接发请求
+- ❌ 无空状态 / 无加载状态
+- ❌ 路由跳转报错 / Console 有 error 级别日志
+- ❌ 评分互可见、F 保密规则被绕过（后端必须强制）
 
 ## 代码规范
 
-### 命名规范
-- **文件命名**: `kebab-case`（如 `student-dashboard.vue`）
-- **组件命名**: `PascalCase`（如 `StudentDashboard`）
+- 前端文件 `kebab-case`（`student-dashboard.vue`）、组件 `PascalCase`；API 统一封装 `src/api/index.js`（fetch + JWT，`{code,message,data}` 解包）；
+- 后端分层 Controller → Service → Repository，业务全在 Service，算法纯函数；
+- 移动端遵守 ArkTS 严格模式约定（见 `docs/移动端/01-移动端开发文档.md` §3.5：catch 裸写、回调显式类型、字面量绑 interface、`onRefreshing`、废弃路由 API 规避）。
 
-### 组件结构
-单文件组件按以下顺序组织：
+## 开发与验证命令
 
-```vue
-<template>
-  <!-- 模板内容 -->
-</template>
+| 端 | 启动 | 测试 / 检查 |
+|---|---|---|
+| 后端 | `cd service && mvn spring-boot:run`（:8180，**注意在 service/ 目录执行，`spring-boot:run` 是冒号**） | `mvn test`（30 用例） |
+| Web | `cd web/client && npm run dev`（:5173，/api 代理 8180） | `npm run test:score`（17 用例）、`npm run build` |
+| 移动端 | DevEco Studio 打开 `mobile/`；`devecocli run --skip-build` | `devecocli check arkts`、`devecocli build` |
+| E2E | — | `service/scripts/e2e-smoke.sh`（配 `e2e-reset.sh`，独立端口/库/容器前缀，**不动开发实例**） |
 
-<script setup lang="ts">
-// 脚本内容
-</script>
+常见坑：后端 8180 未启动 → Vite 代理报 `ECONNREFUSED`；H2 锁库 → 只保留一个后端进程；容器启动失败看 `data/projects/{id}/run.log`；运行测试报 503 → Docker 未启动（macOS `colima start`）。
 
-<style scoped lang="scss">
-/* 样式内容 */
-</style>
-```
+## 文档导航
 
-### 代码组织
-- **API调用**: 统一封装在 `src/api/index.js`（fetch + JWT）
-- **类型定义**: 后端 DTO / 前端接口返回结构见 `docs/01-需求文档.md` 数据字典
+| 文档 | 内容 |
+|---|---|
+| `docs/01-需求文档.md` | **三端唯一需求来源**（含 v1.9 多类型项目设计 §4.5、数据字典、算法、验收清单） |
+| `docs/00-系统架构设计.md` | 架构现状/目标拓扑、容量推演、ADR、风险登记册 |
+| `docs/03-部署与公网发布.md`、`docs/05-运维手册.md` | 发布规划、监控告警、故障 SOP、备份恢复 |
+| `docs/前端/` | 前端设计思路、测试与构建 |
+| `docs/后端/` | 开发文档、API 文档（19 接口）、数据库设计、测试运维、高并发演进 |
+| `docs/移动端/01-移动端开发文档.md` | 移动端工程/页面/联调（学生端 + 教师端） |
+| `mobile/README.md` | 移动端工程速览（DevEco 打开方式、联调地址） |
+| `CHANGELOG.md` | 全项目变更记录（v1.0~v1.8，倒序） |
 
-## 目录结构
+## 开发流程约定
 
-```
-src/
-├── views/          # 页面组件
-├── components/     # 通用组件
-├── router/         # 路由配置 + 角色守卫
-├── store/          # Pinia（user/data）
-├── api/            # 后端接口封装
-├── lib/            # 纯函数（score 计算，单测）
-├── styles/         # 全局样式
-└── utils/          # 工具函数
-```
-
-## 开发注意事项
-
-1. **权限控制**: 所有路由和功能必须根据用户角色进行权限控制
-2. **响应式设计**: 确保页面在1024px及以上分辨率下正常显示
-3. **表单验证**: 所有表单必须进行前端验证，包括必填项和格式校验
-4. **用户体验**: 必须提供空状态提示和加载状态反馈
-5. **错误处理**: 避免在控制台输出error级别的日志，做好异常捕获
-6. **路由管理**: 确保所有路由跳转正常，避免404或权限错误
-
-## 开发流程
-
-本项目遵循**CC全流程指南的7步开发法**：
-
-1. **环境准备**：技术栈选型 + 创建项目 + 安装依赖 + 编写本CLAUDE.md
-2. **Skill准备**：安装 product-manager、requirement-writer、frontend-design、testai 到 `.claude/skills/`
-3. **需求探讨**：让CC扮演产品经理，主动追问需求细节，输出产品定义卡片和信息架构
-4. **PRD编写**：收敛为两篇文档：`docs/01-需求文档.md`（需求/数据字典/算法/验收）+ `docs/02-开发文档.md`（架构/接口/数据库/运行指南/过程管理）
-5. **UI风格确定**：让CC生成3套HTML demo方案，团队投票选定一套，封装为 `ui-design-system` Skill
-6. **前端开发**：按P0→P1优先级，逐页面开发（每页对照 `docs/01-需求文档.md` 功能需求）
-7. **测试驱动验收**：用 `testai` Skill做页面体检，获取精准修复Prompt，一次改对
-
+1. **需求先行**：需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 CHANGELOG；
+2. **版本号**：每轮迭代递增（v1.0 → v1.1 → …）；
+3. **测试驱动验收**：改完必跑对应端测试 + 构建；破坏性改动跑 E2E 冒烟；
+4. **入库口径**：见 `README.md`（源码/文档/演示库入库；依赖产物/日志/沙箱工作目录不入库）。

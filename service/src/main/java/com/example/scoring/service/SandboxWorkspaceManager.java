@@ -11,11 +11,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Comparator;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 沙箱工作目录管理器：定位/克隆项目源码，准备依赖，重置内置项目的一次性数据库。
+ * 运行工作目录管理器：定位/克隆项目源码（Docker 容器方案下依赖准备由镜像构建完成，本类不再涉及）。
  *
  * <p>目录解析顺序：
  * <ul>
@@ -40,12 +39,6 @@ public class SandboxWorkspaceManager {
     /** 内置示例项目源码目录（留空则自动查找），可用环境变量 RUN_BUILTIN_DIR 覆盖。 */
     @Value("${app.run.builtin-dir:}")
     private String builtinDir;
-
-    private final SandboxProcessRunner processRunner;
-
-    public SandboxWorkspaceManager(SandboxProcessRunner processRunner) {
-        this.processRunner = processRunner;
-    }
 
     /** 解析项目工作目录；内置项目找不到源码时返回 null，由调用方给出明确提示。 */
     public Path workspaceOf(Project p) {
@@ -84,35 +77,7 @@ public class SandboxWorkspaceManager {
         }
     }
 
-    /** 依赖准备：maven 打包（缺 target/*.jar 时）、npm install（缺 node_modules 时）。 */
-    public void prepareDependencies(Path workspace, long timeoutMs)
-            throws IOException, InterruptedException {
-        if (Files.exists(workspace.resolve("pom.xml"))) {
-            Path target = workspace.resolve("target");
-            if (!containsJar(target)) {
-                log.info("检测到 Maven 项目，执行打包（可能耗时）");
-                processRunner.runBlocking(workspace, "mvn -q -DskipTests package", timeoutMs);
-            }
-        }
-        if (Files.exists(workspace.resolve("package.json"))) {
-            if (!Files.exists(workspace.resolve("node_modules"))) {
-                log.info("检测到 Node 项目，执行 npm install（可能耗时）");
-                processRunner.runBlocking(workspace, "npm install", timeoutMs);
-            }
-        }
-    }
-
-    /** 内置项目回收时删除其 data/ 目录，实现"每次运行都是一次性干净数据库"。 */
-    public void resetBuiltinData(Project p) {
-        if (!p.isBuiltin()) {
-            return;
-        }
-        Path ws = workspaceOf(p);
-        if (ws == null || !Files.exists(ws)) {
-            return;
-        }
-        deleteRecursively(ws.resolve("data"));
-    }
+    // ---------- 内部 ----------
 
     /** 定位内置示例项目源码；找不到返回 null。 */
     private Path findBuiltinWorkspace() {
@@ -134,34 +99,6 @@ public class SandboxWorkspaceManager {
     private boolean isEmptyDirectory(Path dir) throws IOException {
         try (var stream = Files.list(dir)) {
             return stream.findAny().isEmpty();
-        }
-    }
-
-    /** target/ 下是否已有打好的 jar。 */
-    private boolean containsJar(Path target) throws IOException {
-        if (!Files.isDirectory(target)) {
-            return false;
-        }
-        try (var stream = Files.list(target)) {
-            return stream.anyMatch(f -> f.toString().endsWith(".jar"));
-        }
-    }
-
-    private void deleteRecursively(Path dir) {
-        if (dir == null || !Files.exists(dir)) {
-            return;
-        }
-        try (var stream = Files.walk(dir)) {
-            stream.sorted(Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (IOException ignored) {
-                    // 单个文件删不掉不影响整体重置
-                }
-            });
-            log.info("已重置内置项目数据目录：{}", dir);
-        } catch (IOException e) {
-            log.warn("重置数据目录失败：{}", e.getMessage());
         }
     }
 }

@@ -273,23 +273,29 @@
 
 ### 2.6 POST /api/projects/{id}/run（登录）
 
-启动沙箱。教师任意项目；学生仅已发布（PENDING/SCORING/FINISHED）。
+启动运行环境（Docker 容器）。教师任意项目；学生仅已发布（PENDING/SCORING/FINISHED）。
 
-**请求体**：无。**同步返回**（内部等待依赖准备 + 健康探测，最多约 2 分钟）。
+**请求体**：无。**同步返回**（首次启动含镜像构建，最长约 10 分钟；镜像已缓存时秒级启动 + 健康探测）。
 
-**成功 200**：`Project`（runStatus=RUNNING + runPort，或 STARTING）。
+**成功 200**：`Project`（runStatus=RUNNING + runPort）。
 
-**错误**：`403` 用户访问未发布项目；`409` 项目未运行/已运行冲突；`500` 启动失败（看沙箱日志）。
+**错误**：`403` 用户访问未发布项目；`500` 构建/启动失败（看运行日志）；`503` Docker 未启动（提示 `colima start` / 启动 Docker Engine）。
 
 ### 2.7 POST /api/projects/{id}/stop（登录）
 
-回收沙箱：杀进程树 + 释放端口；**内置项目额外删除一次性库 data/，下次启动重置初始账号**。
+回收运行环境：容器日志留档 → 删除容器 → 释放端口；镜像保留作下次启动缓存（容器文件系统随删除清空，内置项目一次性数据自动重置）。
 
 **请求体**：无。
 
 **成功 200**：`Project`（runStatus=STOPPED）。
 
-**错误**：`409` 无运行实例。
+### 2.7.1 DELETE /api/teacher/projects/{id}（TEACHER）
+
+删除项目及其全部关联资源。**内置演示项目不可删除（403）**。
+
+级联清理：运行容器（日志先留档）→ 镜像 → 本地源码 `data/projects/{id}` → 评分明细 → 评分 → 维度快照 → 项目记录。Docker 不可用时容器/镜像清理静默跳过，不阻断删除。
+
+**请求体**：无。**成功 200**：`data` 为 null。
 
 ### 2.8 GET /api/projects/{id}/run/**（公开*）
 

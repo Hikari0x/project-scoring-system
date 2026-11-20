@@ -6,11 +6,13 @@ import com.example.scoring.dto.OpenScoringRequest;
 import com.example.scoring.dto.ProjectView;
 import com.example.scoring.dto.ReviewRequest;
 import com.example.scoring.security.SecurityUtils;
+import com.example.scoring.service.ProjectCleanupService;
 import com.example.scoring.service.ProjectImportService;
 import com.example.scoring.service.ProjectService;
 import com.example.scoring.service.RunEnvService;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,13 +33,16 @@ public class ProjectController {
     private final ProjectService projectService;
     private final ProjectImportService projectImportService;
     private final RunEnvService runEnvService;
+    private final ProjectCleanupService projectCleanupService;
 
     public ProjectController(ProjectService projectService,
                              ProjectImportService projectImportService,
-                             RunEnvService runEnvService) {
+                             RunEnvService runEnvService,
+                             ProjectCleanupService projectCleanupService) {
         this.projectService = projectService;
         this.projectImportService = projectImportService;
         this.runEnvService = runEnvService;
+        this.projectCleanupService = projectCleanupService;
     }
 
     @GetMapping("/api/projects")
@@ -86,6 +91,14 @@ public class ProjectController {
     @PostMapping("/api/projects/{id}/stop")
     public ApiResponse<ProjectView> stop(@PathVariable Long id) {
         return ApiResponse.ok(runEnvService.stop(id, isTeacher(), SecurityUtils.currentUserId()));
+    }
+
+    /** 删除项目（仅教师，非内置）：级联清理容器/镜像/本地源码与全部评分数据。 */
+    @DeleteMapping("/api/teacher/projects/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<Void> delete(@PathVariable Long id) {
+        projectCleanupService.deleteProject(id);
+        return ApiResponse.ok();
     }
 
     private boolean isTeacher() {

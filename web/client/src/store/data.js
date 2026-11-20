@@ -87,6 +87,13 @@ export const useDataStore = defineStore('data', {
       return p
     },
 
+    // 教师删除项目（非内置）：后端级联清理容器/镜像/源码/评分，成功后整体刷新
+    async deleteProject(id) {
+      await api.deleteProject(id)
+      this.projects = this.projects.filter((x) => x.id !== id)
+      await this.refresh()
+    },
+
     async openScoring(id, deadline) {
       const p = await api.openScoring(id, deadline)
       if (p) {

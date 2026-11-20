@@ -74,6 +74,8 @@ export const api = {
   importProject: (payload) => req('/teacher/projects/import', { method: 'POST', body: payload }),
   // 教师内部评测：≥60 发布，<60 驳回
   reviewProject: (id, payload) => req(`/teacher/projects/${id}/review`, { method: 'POST', body: payload }),
+  // 删除项目（仅教师，非内置）：级联清理容器/镜像/本地源码与评分数据
+  deleteProject: (id) => req(`/teacher/projects/${id}`, { method: 'DELETE' }),
   openScoring: (id, deadline) => req(`/projects/${id}/open`, { method: 'POST', body: { deadline } }),
   closeScoring: (id) => req(`/projects/${id}/close`, { method: 'POST' }),
   // 沙箱运行/回收（打分与回收解耦）

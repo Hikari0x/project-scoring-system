@@ -8,4 +8,6 @@ import java.util.List;
 public interface ProjectTemplateItemRepository extends JpaRepository<ProjectTemplateItem, Long> {
 
     List<ProjectTemplateItem> findByProjectId(Long projectId);
+
+    void deleteByProjectId(Long projectId);
 }

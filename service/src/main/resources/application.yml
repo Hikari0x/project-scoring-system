@@ -32,15 +32,19 @@ app:
     # 正式使用可设 APP_SEED_DEMO=false 关闭；E2E 与集成测试已关闭。
     demo: ${APP_SEED_DEMO:true}
   run:
-    # 沙箱运行环境配置：源码目录 / 内置示例项目目录 / 端口段 / 依赖准备超时 / 健康探测超时
+    # 运行环境配置（Docker 容器方案）：源码目录 / 内置示例项目目录 / 端口段 / 构建与探测超时 / 容器资源上限
     data-dir: ${RUN_DATA_DIR:./data/projects}
     # 内置图书系统源码目录（仓库根目录的 sandbox-apps/library-system）。
     # 留空则自动从工作目录向上最多 3 层查找；IDEA 把 service/ 当工作目录时无需配置。
     builtin-dir: ${RUN_BUILTIN_DIR:}
     port-min: 18000
     port-max: 18100
-    prepare-timeout-ms: 300000
+    # 首次 docker build 超时（maven/npm 拉依赖可能较慢），镜像构建成功后重复启动走缓存
+    build-timeout-ms: ${RUN_BUILD_TIMEOUT_MS:600000}
     health-timeout-ms: 120000
+    # 容器资源上限（docker run --memory/--cpus），防止单个项目占满宿主机
+    container-memory: ${RUN_CONTAINER_MEMORY:1g}
+    container-cpus: ${RUN_CONTAINER_CPUS:1.5}
 
 springdoc:
   swagger-ui:

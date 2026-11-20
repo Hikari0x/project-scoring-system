@@ -78,6 +78,12 @@
                   class="btn btn-ghost"
                   @click="onStop(p)"
                 >回收环境</button>
+                <!-- 删除项目（内置演示项目不可删） -->
+                <button
+                  v-if="!p.builtin"
+                  class="btn btn-danger"
+                  @click="onDelete(p)"
+                >删除</button>
               </td>
             </tr>
             <!-- 教师参与评分展开区 -->
@@ -96,6 +102,7 @@
                         min="0"
                         max="100"
                         placeholder="0~100"
+                        @input="clampInput(scoreForm[p.id], item.id)"
                       />
                     </div>
                     <div class="score-actions">
@@ -179,6 +186,7 @@
             min="0"
             max="100"
             placeholder="0~100"
+            @input="clampInput(reviewForm, item.id)"
           />
         </div>
         <div class="field" style="margin-top:12px">
@@ -251,6 +259,16 @@
       @confirm="doClose"
       @cancel="closing = null"
     />
+
+    <!-- 删除项目确认 -->
+    <ConfirmDialog
+      v-if="deleting"
+      title="删除项目"
+      :content="`确定删除「${deleting.title}」吗？将同时清理：运行容器与镜像、本地源码（data/projects/${deleting.id}）、${deleting.n} 条评分记录及全部关联数据，操作不可恢复。`"
+      ok-text="确认删除"
+      @confirm="doDelete"
+      @cancel="deleting = null"
+    />
   </AppLayout>
 </template>
 
@@ -315,6 +333,12 @@ const weightSum = computed(() => {
 
 const fmtF = (f) => (f == null ? '—' : f.toFixed(1))
 const runUrl = (id) => `/api/projects/${id}/run/`
+// 输入即钳位到 0~100：min/max 属性只约束步进按钮，手输超界仍放行，这里兜底修正
+function clampInput(form, itemId) {
+  const v = form[itemId]
+  if (typeof v !== 'number' || Number.isNaN(v)) return
+  form[itemId] = Math.min(100, Math.max(0, v))
+}
 // 有源码（runnable）且已发布的项目才显示"运行测试"；演示项目无源码只作评分样例
 const canRun = (p) =>
   p.runnable !== false &&
@@ -483,6 +507,22 @@ async function doStop() {
     toast(e.message || '回收失败', 'error')
   } finally {
     stopping.value = null
+  }
+}
+
+// ---------- 删除项目（非内置） ----------
+const deleting = ref(null) // Project
+function onDelete(p) {
+  deleting.value = p
+}
+async function doDelete() {
+  try {
+    await store.deleteProject(deleting.value.id)
+    toast('项目及关联资源已删除')
+  } catch (e) {
+    toast(e.message || '删除失败', 'error')
+  } finally {
+    deleting.value = null
   }
 }
 

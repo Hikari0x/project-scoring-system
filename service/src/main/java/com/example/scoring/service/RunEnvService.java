@@ -12,55 +12,70 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 沙箱运行环境（方案 B：受限进程池，无 Docker 亦可运行）—— 只做生命周期编排：
- * - 启动：定位工作目录（{@link SandboxWorkspaceManager}）→ 准备源码与依赖（同上）
- *   → 分配端口（{@link SandboxPortPool}）→ 按 runCommand 启动进程（{@link SandboxProcessRunner}）
+ * 运行环境编排（方案 C：Docker 容器，替代原受限进程池）：
+ * - 启动：定位工作目录（{@link SandboxWorkspaceManager}）→ 确保源码（同上）
+ *   → 首次启动生成 scoring.Dockerfile 并构建镜像（{@link DockerfileGenerator} + {@link DockerContainerRunner}，
+ *   镜像即缓存，重复启动秒级）→ 分配端口（{@link SandboxPortPool}）→ docker run
  *   → 端口健康探测（同上）→ RUNNING；
- * - 停止：结束进程树，释放端口；内置项目同时删除 data/ 实现一次性数据库重置；
- * - 打分与回收解耦：本服务只管理运行生命周期，与评分接口无关。
- * 代理访问：/api/projects/{id}/run/** → 127.0.0.1:{port}/**（见 RunProxyController）。
+ * - 停止：容器日志留档到 run.log → 删除容器、释放端口；镜像保留作下次启动缓存；
+ * - 容器文件系统一次性：应用内写入（如 H2 数据）随容器删除自动重置，无需手工清理；
+ * - 后端重启导致的"僵尸 RUNNING"（DB 记录 RUNNING 但容器已消失）自动检测并允许重新启动；
+ * - 代理访问：/api/projects/{id}/run/** → 127.0.0.1:{port}/**（见 RunProxyController）。
  */
 @Service
 public class RunEnvService {
 
     private static final Logger log = LoggerFactory.getLogger(RunEnvService.class);
 
-    @Value("${app.run.prepare-timeout-ms:300000}")
-    private long prepareTimeoutMs;
+    @Value("${app.run.build-timeout-ms:600000}")
+    private long buildTimeoutMs;
 
     @Value("${app.run.health-timeout-ms:120000}")
     private long healthTimeoutMs;
 
+    @Value("${app.run.container-memory:1g}")
+    private String containerMemory;
+
+    @Value("${app.run.container-cpus:1.5}")
+    private String containerCpus;
+
+    @Value("${app.run.data-dir:./data/projects}")
+    private String dataDir;
+
     private final ProjectRepository projectRepository;
     private final ProjectService projectService;
     private final SandboxWorkspaceManager workspaceManager;
-    private final SandboxProcessRunner processRunner;
+    private final DockerContainerRunner containerRunner;
+    private final DockerfileGenerator dockerfileGenerator;
     private final SandboxPortPool portPool;
 
-    /** projectId → 运行中的进程 */
-    private final Map<Long, Process> processes = new ConcurrentHashMap<>();
-
-    /** projectId → 生命周期互斥锁：并发双击 start 会启动两个进程（processes 只留后者，前者泄漏），必须串行化 */
+    /** projectId → 生命周期互斥锁：并发双击 start 会创建两个容器，必须串行化。 */
     private final ConcurrentHashMap<Long, Object> lifecycleLocks = new ConcurrentHashMap<>();
 
     public RunEnvService(ProjectRepository projectRepository,
                          ProjectService projectService,
                          SandboxWorkspaceManager workspaceManager,
-                         SandboxProcessRunner processRunner,
+                         DockerContainerRunner containerRunner,
+                         DockerfileGenerator dockerfileGenerator,
                          SandboxPortPool portPool) {
         this.projectRepository = projectRepository;
         this.projectService = projectService;
         this.workspaceManager = workspaceManager;
-        this.processRunner = processRunner;
+        this.containerRunner = containerRunner;
+        this.dockerfileGenerator = dockerfileGenerator;
         this.portPool = portPool;
     }
 
-    /** 启动沙箱：教师可启动任意项目；学生仅已发布项目。同一项目并发启动/停止按 projectId 互斥。 */
+    /** 启动容器：教师可启动任意项目；学生仅已发布项目。同一项目并发启动/停止按 projectId 互斥。 */
     public ProjectView start(Long projectId, boolean admin, Long userId) {
         synchronized (lockOf(projectId)) {
             return doStart(projectId, admin, userId);
@@ -73,7 +88,19 @@ public class RunEnvService {
             throw new BusinessException(403, "项目未发布，不可运行");
         }
         if (p.getRunStatus() == RunStatus.RUNNING || p.getRunStatus() == RunStatus.STARTING) {
-            return projectService.view(projectId, admin, userId);
+            if (containerRunner.containerRunning(projectId)) {
+                return projectService.view(projectId, admin, userId);
+            }
+            // 僵尸状态：后端重启/容器被外部删除导致 DB 与实际不符，重置后继续启动
+            log.info("项目 {} 状态为 {} 但容器不存在，重置后重新启动", projectId, p.getRunStatus());
+            releasePortSafely(p.getRunPort());
+            p.setRunPort(null);
+            p.setRunStatus(RunStatus.NOT_STARTED);
+        }
+
+        if (!containerRunner.dockerAvailable()) {
+            throw new BusinessException(503,
+                    "Docker 未运行，请先启动 Docker（macOS 可执行：colima start）");
         }
 
         Path workspace = workspaceManager.workspaceOf(p);
@@ -89,64 +116,68 @@ public class RunEnvService {
             projectRepository.save(p);
 
             workspaceManager.ensureSource(p, workspace);
-            workspaceManager.prepareDependencies(workspace, prepareTimeoutMs);
+            Path artifactsDir = artifactsDirOf(p);
+            Path logFile = artifactsDir.resolve("run.log");
+
+            // 镜像即缓存：首次构建后重复启动跳过 docker build
+            if (!containerRunner.imageExists(projectId)) {
+                writeLogHeader(logFile, projectId, workspace);
+                Path dockerfile = artifactsDir.resolve("scoring.Dockerfile");
+                Files.writeString(dockerfile, dockerfileGenerator.generate(workspace), StandardCharsets.UTF_8);
+                dockerfileGenerator.ensureDockerignore(workspace);
+                containerRunner.buildImage(projectId, workspace, dockerfile, logFile, buildTimeoutMs);
+            }
 
             int port = portPool.allocate();
             allocatedPort = port;
-            String command = buildCommand(p, port);
-            Path logFile = workspace.getParent().resolve("run.log");
-            Process proc = processRunner.spawn(command, workspace, logFile);
-            processes.put(projectId, proc);
+            containerRunner.startContainer(projectId, port, containerMemory, containerCpus, logFile);
 
             if (!portPool.waitUntilOpen(port, healthTimeoutMs)) {
-                processRunner.kill(proc);
-                processes.remove(projectId);
+                containerRunner.appendContainerLogs(projectId, logFile);
+                containerRunner.removeContainerQuietly(projectId);
                 portPool.release(port);
                 allocatedPort = null;
                 p.setRunStatus(RunStatus.FAILED);
                 p.setRunPort(null);
                 projectRepository.save(p);
-                log.warn("项目 {} 启动失败，日志：{}", projectId, logFile);
-                throw new BusinessException(500, "沙箱启动失败（端口探测超时），请查看运行日志");
+                log.warn("项目 {} 容器启动失败，日志：{}", projectId, logFile);
+                throw new BusinessException(500, "容器启动失败（端口探测超时），请查看运行日志");
             }
 
             p.setRunStatus(RunStatus.RUNNING);
             p.setRunPort(port);
             projectRepository.save(p);
             allocatedPort = null; // 已落库为 RUNNING，后续由 stop 负责释放
-            log.info("项目 {} 沙箱已启动：127.0.0.1:{}", projectId, port);
+            log.info("项目 {} 容器已启动：127.0.0.1:{}", projectId, port);
             return projectService.view(projectId, admin, userId);
         } catch (BusinessException e) {
             releasePortSafely(allocatedPort);
             throw e;
         } catch (Exception e) {
             releasePortSafely(allocatedPort);
+            containerRunner.removeContainerQuietly(projectId);
             p.setRunStatus(RunStatus.FAILED);
             p.setRunPort(null);
             projectRepository.save(p);
-            throw new BusinessException(500, "沙箱启动失败：" + e.getMessage());
+            throw new BusinessException(500, "容器启动失败：" + e.getMessage());
         }
     }
 
-    /** 停止/回收沙箱：结束进程树、释放端口；内置项目重置一次性数据库。 */
+    /** 停止/回收容器：日志留档 → 删除容器 → 释放端口；镜像保留作下次启动缓存。 */
     public ProjectView stop(Long projectId, boolean admin, Long userId) {
         synchronized (lockOf(projectId)) {
             Project p = requireProject(projectId);
             if (!admin && !isPublished(p.getStatus())) {
                 throw new BusinessException(403, "项目未发布，不可操作");
             }
-            Process proc = processes.remove(projectId);
-            if (proc != null) {
-                processRunner.kill(proc);
-            }
-            if (p.getRunPort() != null) {
-                portPool.release(p.getRunPort());
-            }
-            workspaceManager.resetBuiltinData(p);
+            Path logFile = artifactsDirOf(p).resolve("run.log");
+            containerRunner.appendContainerLogs(projectId, logFile);
+            containerRunner.removeContainerQuietly(projectId);
+            releasePortSafely(p.getRunPort());
             p.setRunStatus(RunStatus.STOPPED);
             p.setRunPort(null);
             projectRepository.save(p);
-            log.info("项目 {} 沙箱已回收", projectId);
+            log.info("项目 {} 容器已回收", projectId);
             return projectService.view(projectId, admin, userId);
         }
     }
@@ -171,9 +202,8 @@ public class RunEnvService {
 
     @PreDestroy
     public void shutdown() {
-        processes.values().forEach(processRunner::kill);
-        processes.clear();
-        log.info("沙箱进程已全部回收");
+        containerRunner.removeAllContainers();
+        log.info("scoring-p* 容器已全部回收");
     }
 
     // ---------- 内部 ----------
@@ -189,11 +219,44 @@ public class RunEnvService {
                 || status == ProjectStatus.FINISHED;
     }
 
-    private String buildCommand(Project p, int port) {
-        String cmd = p.getRunCommand();
-        if (cmd == null || cmd.isBlank()) {
-            throw new BusinessException(500, "项目未配置启动命令");
+    /**
+     * 构建产物目录：Git 项目为 data/projects/{id}/（workspace 同级，run.log/scoring.Dockerfile 存放处）；
+     * 内置项目源码在仓库内不能写产物，统一落到 data/projects/{id}/artifacts/。
+     */
+    private Path artifactsDirOf(Project p) {
+        try {
+            if (!p.isBuiltin() && p.getSourcePath() != null && !p.getSourcePath().isBlank()) {
+                Path ws = Paths.get(p.getSourcePath());
+                if (ws.getParent() != null) {
+                    Files.createDirectories(ws.getParent());
+                    return ws.getParent();
+                }
+            }
+            Path dir = Paths.get(dataDir, String.valueOf(p.getId()), "artifacts");
+            Files.createDirectories(dir);
+            return dir;
+        } catch (Exception e) {
+            // sourcePath 解析失败时回落默认位置
+            try {
+                Path dir = Paths.get(dataDir, String.valueOf(p.getId()), "artifacts");
+                Files.createDirectories(dir);
+                return dir;
+            } catch (Exception ex) {
+                throw new BusinessException(500, "无法创建运行产物目录：" + ex.getMessage());
+            }
         }
-        return cmd.replace("{port}", String.valueOf(port));
+    }
+
+    /** 每轮构建在 run.log 顶部写入分隔头，便于区分多次构建/启动。 */
+    private void writeLogHeader(Path logFile, Long projectId, Path workspace) {
+        try {
+            Files.createDirectories(logFile.getParent());
+            Files.writeString(logFile,
+                    "\n===== [" + LocalDateTime.now() + "] 构建项目 " + projectId
+                            + " workspace=" + workspace + " =====\n",
+                    StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (Exception ignored) {
+            // 日志头写不进去不影响构建
+        }
     }
 }

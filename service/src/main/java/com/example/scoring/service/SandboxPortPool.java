@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -48,7 +49,7 @@ public class SandboxPortPool {
         }
     }
 
-    /** 轮询等待端口开放（= 沙箱进程真正起来了）。 */
+    /** 轮询等待端口就绪（应用真正开始响应 HTTP）。 */
     public boolean waitUntilOpen(int port, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
@@ -60,12 +61,19 @@ public class SandboxPortPool {
         return false;
     }
 
+    /**
+     * HTTP 首字节探测而非裸 TCP 连接：容器场景下 docker-proxy 在应用未监听时也会接受连接
+     * （裸 connect 恒成功，健康探测形同虚设），必须等到应用返回任意 HTTP 响应字节才算就绪。
+     */
     private boolean isOpen(int port) {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress("127.0.0.1", port), 1000);
-            return true;
+            socket.setSoTimeout(1500);
+            socket.getOutputStream().write(
+                    "HEAD / HTTP/1.0\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            return socket.getInputStream().read() != -1; // -1 = 无响应即断开（未就绪）
         } catch (IOException e) {
-            return false;
+            return false; // 连接失败 / 读超时（docker-proxy 挂起等待应用）均视为未就绪
         }
     }
 }
