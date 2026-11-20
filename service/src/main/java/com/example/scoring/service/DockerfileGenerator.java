@@ -15,7 +15,9 @@ import java.util.List;
  * 由 DockerContainerRunner 以 -e PORT={port} 注入，宿主端口=容器端口）。
  *
  * <p>识别规则是导入（run_command 元数据）与构建（Dockerfile CMD）的唯一权威：
- * Node（package.json）/ Maven（pom.xml）/ Gradle（build.gradle）/ Python / 静态页（index.html）。
+ * Node（package.json）/ Maven（pom.xml）/ Gradle（build.gradle）/ Python / 静态页（index.html，
+ * 根目录或 dist/build/public/docs/web 子目录）/ 其他（null，不可运行仅评分）。
+ * 三端项目约定（web/server/mobile）：web/ 挂 index.html 即可在线运行，mobile/ 等不支持运行。
  * Python 识别（v1.11 扩展）：
  * <ul>
  *   <li>标志文件：requirements.txt / pyproject.toml / setup.py / Pipfile / poetry.lock / manage.py；</li>
@@ -29,6 +31,12 @@ public class DockerfileGenerator {
     /** Python 常见入口，按惯例优先级排列。 */
     private static final List<String> PYTHON_COMMON_ENTRIES =
             List.of("app.py", "main.py", "server.py", "run.py", "wsgi.py", "asgi.py");
+
+    /**
+     * 静态站识别目录：根目录无 index.html 时按序查找（游戏/前端构建产物的典型形态）。
+     * web 用于三端项目约定（web/server/mobile）——纯静态 Web 端挂 web/index.html 即可在线运行。
+     */
+    private static final List<String> STATIC_INDEX_DIRS = List.of("dist", "build", "public", "docs", "web");
 
     /** .dockerignore 内容：排除依赖产物与本地数据，避免拷贝进镜像、拖慢构建。 */
     static final String DOCKERIGNORE = """
@@ -53,6 +61,20 @@ public class DockerfileGenerator {
      * 无法识别抛 400。
      */
     public String detectRunCommand(Path workspace) {
+        String cmd = tryDetectRunCommand(workspace);
+        if (cmd == null) {
+            throw new BusinessException(400,
+                    "无法识别项目技术栈（未发现 package.json/pom.xml/build.gradle/Python 标志文件/index.html）");
+        }
+        return cmd;
+    }
+
+    /**
+     * 同 {@link #detectRunCommand}，但无法识别时返回 null 而非抛错：
+     * v1.12 起移动端/桌面/游戏等不可运行项目也允许导入（runnable=false，仅评分不运行），
+     * 由导入流程用本方法判断可运行性。
+     */
+    public String tryDetectRunCommand(Path workspace) {
         if (Files.exists(workspace.resolve("package.json"))) {
             return "npm run dev -- --host 0.0.0.0 --port {port}";
         }
@@ -69,15 +91,16 @@ public class DockerfileGenerator {
                 case PLAIN -> "python3 " + entry + " --port {port}";
             };
         }
-        if (isPythonProject(workspace)) {
-            throw new BusinessException(400,
-                    "检测到 Python 项目但未找到可运行入口（根目录需有 manage.py/app.py/main.py/server.py 等，或恰好一个 .py 文件）");
-        }
         if (Files.exists(workspace.resolve("index.html"))) {
             return "python3 -m http.server {port}";
         }
-        throw new BusinessException(400,
-                "无法识别项目技术栈（未发现 package.json/pom.xml/build.gradle/Python 标志文件/index.html）");
+        // 游戏/前端构建产物：根目录无 index.html 但 dist/build/public/docs 里有 → 托管该子目录
+        for (String dir : STATIC_INDEX_DIRS) {
+            if (Files.isRegularFile(workspace.resolve(dir).resolve("index.html"))) {
+                return "python3 -m http.server {port} -d " + dir;
+            }
+        }
+        return null; // 鸿蒙/桌面/游戏等不可运行项目
     }
 
     /** Python 入口识别：Django 优先，其次常见入口名，最后根目录唯一 .py 兜底；非 Python 项目返回 null。 */
@@ -146,7 +169,13 @@ public class DockerfileGenerator {
             return pythonDockerfile(workspace, entry);
         }
         if (Files.exists(workspace.resolve("index.html"))) {
-            return staticDockerfile();
+            return staticDockerfile(null);
+        }
+        // 游戏/前端构建产物：托管 dist/build/public/docs 子目录
+        for (String dir : STATIC_INDEX_DIRS) {
+            if (Files.isRegularFile(workspace.resolve(dir).resolve("index.html"))) {
+                return staticDockerfile(dir);
+            }
         }
         throw new BusinessException(400,
                 "无法识别项目技术栈（未发现 package.json/pom.xml/build.gradle/Python 标志文件/index.html）");
@@ -237,15 +266,16 @@ public class DockerfileGenerator {
         return sb.toString();
     }
 
-    /** 静态页：python http.server 托管当前目录。 */
-    private String staticDockerfile() {
-        return """
-                FROM python:3.12-alpine
-                WORKDIR /app
-                COPY . .
-                ENV PORT=8080
-                CMD ["sh", "-c", "python3 -m http.server ${PORT}"]
-                """;
+    /** 静态页：python http.server 托管当前目录（subdir 非空时托管构建产物子目录，如游戏 dist/）。 */
+    private String staticDockerfile(String subdir) {
+        String serve = subdir == null
+                ? "python3 -m http.server ${PORT}"
+                : "python3 -m http.server ${PORT} -d " + subdir;
+        return "FROM python:3.12-alpine\n"
+                + "WORKDIR /app\n"
+                + "COPY . .\n"
+                + "ENV PORT=8080\n"
+                + "CMD [\"sh\", \"-c\", \"" + serve + "\"]\n";
     }
 
     // ==================== 工具 ====================

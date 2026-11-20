@@ -79,6 +79,15 @@ export const useDataStore = defineStore('data', {
       return p
     },
 
+    // 教师编辑项目资料（标题/描述/演示链接），成功后局部替换并整体刷新
+    async updateProject(id, payload) {
+      const p = await api.updateProject(id, payload)
+      const i = this.projects.findIndex((x) => x.id === id)
+      if (i >= 0) this.projects[i] = p
+      await this.refresh()
+      return p
+    },
+
     // 教师内部评测（≥60 发布 / <60 驳回）
     async reviewProject(id, items, note) {
       const p = await api.reviewProject(id, { items, note })

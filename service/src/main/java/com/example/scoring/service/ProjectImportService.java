@@ -97,28 +97,41 @@ public class ProjectImportService {
             cloneRepository(repoUrl, workspace);
         } catch (Exception e) {
             projectRepository.delete(project);
+            deleteDirectoryTree(workspace.getParent());
             log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
             throw new BusinessException(400, "Git 仓库克隆失败：" + e.getMessage());
         }
 
-        // 空仓库（无任何提交）clone 成功但目录无内容：给出明确报错并回滚
-        if (isRepoEmpty(workspace)) {
+        try {
+            // 空仓库（无任何提交）clone 成功但目录无内容：给出明确报错并回滚
+            if (isRepoEmpty(workspace)) {
+                throw new BusinessException(400, "仓库为空（没有任何提交或文件），请先推送代码到仓库后再导入");
+            }
+
+            // 描述未手动填写：尝试读仓库 README 首段文字作为简介
+            if (description == null) {
+                String readmeSummary = readReadmeSummary(workspace);
+                project.setDescription(readmeSummary != null ? readmeSummary : "（暂无简介，可查看仓库 README）");
+            }
+
+            project.setSourcePath(workspace.toAbsolutePath().normalize().toString());
+            // v1.12：识别不出可运行技术栈（鸿蒙/桌面/游戏等）不再拒绝导入——runnable=false 仅评分不运行
+            project.setRunCommand(dockerfileGenerator.tryDetectRunCommand(workspace));
+            project.setDemoUrl(isBlank(request.demoUrl()) ? null : request.demoUrl().trim());
+            createSnapshot(project, template, request.weights());
+            return projectRepository.save(project);
+        } catch (BusinessException e) {
+            // 识别/校验失败：H2 回滚后自增 id 会被复用，残留目录会让下次 clone 撞目录名，必须清理
             projectRepository.delete(project);
             deleteDirectoryTree(workspace.getParent());
-            log.warn("导入失败，仓库 {} 为空，已回滚项目 {}", repoUrl, project.getId());
-            throw new BusinessException(400, "仓库为空（没有任何提交或文件），请先推送代码到仓库后再导入");
+            log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
+            throw e;
+        } catch (Exception e) {
+            projectRepository.delete(project);
+            deleteDirectoryTree(workspace.getParent());
+            log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
+            throw new BusinessException(500, "导入失败：" + e.getMessage());
         }
-
-        // 描述未手动填写：尝试读仓库 README 首段文字作为简介
-        if (description == null) {
-            String readmeSummary = readReadmeSummary(workspace);
-            project.setDescription(readmeSummary != null ? readmeSummary : "（暂无简介，可查看仓库 README）");
-        }
-
-        project.setSourcePath(workspace.toAbsolutePath().normalize().toString());
-        project.setRunCommand(detectRunCommand(workspace));
-        createSnapshot(project, template, request.weights());
-        return projectRepository.save(project);
     }
 
     private static boolean isBlank(String s) {
@@ -178,8 +191,9 @@ public class ProjectImportService {
         return null;
     }
 
-    /** git clone --depth 1；失败抛异常。 */
+    /** git clone --depth 1；失败抛异常。克隆前清理目标目录（H2 回滚后 id 复用可能残留上次失败的目录）。 */
     private void cloneRepository(String repoUrl, Path workspace) throws IOException, InterruptedException {
+        deleteDirectoryTree(workspace.getParent());
         Files.createDirectories(workspace.getParent());
         ProcessBuilder pb = new ProcessBuilder("git", "clone", "--depth", "1", repoUrl, workspace.toString());
         pb.redirectErrorStream(true);
@@ -200,8 +214,7 @@ public class ProjectImportService {
         return dockerfileGenerator.detectRunCommand(workspace);
     }
 
-    /** clone 后的仓库是否没有任何内容（仅 .git 目录或完全为空）。 */
-    private boolean isRepoEmpty(Path workspace) {
+    /** clone 后的仓库是否没有任何内容（仅 .git 目录或完全为空）。 */    private boolean isRepoEmpty(Path workspace) {
         if (!Files.isDirectory(workspace)) {
             return true;
         }

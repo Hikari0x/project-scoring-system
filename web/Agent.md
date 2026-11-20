@@ -45,8 +45,9 @@ project-scoring-system/
 2. **维度快照**：导入时从模板复制维度+权重固化到项目，后续改模板不影响已发布项目。
 3. **F 可见性**：FINISHED 公布冻结；SCORING 教师实时可见、学生仅本人已提交后可见（防照抄）；PENDING 不可见。
 4. **运行环境（Docker 容器，v1.10）**：按技术栈生成 `scoring.Dockerfile` → `docker build`（镜像即缓存）→ `docker run`（`--memory/--cpus` 限额，端口 `127.0.0.1:{port}` 仅回环）→ 端口池 18000~18100 → `/api/projects/{id}/run/**` 反代；打分与容器回收解耦；宿主机需 Docker（macOS：`colima start`；未启动时后端正常，仅运行测试报 503）。项目删除（`ProjectCleanupService`）级联清理容器/镜像/源码/评分。
-5. **权限**：后端 `@PreAuthorize` 是唯一权威，前端/移动端拦截只做体验。
-6. **v1.9 设计中（未实现）**：多类型项目支持——项目类型分类（Web/移动/桌面/CLI/其他）、体验通道（沙箱/构建产物/演示媒体/源码走查/Web 终端）、体验凭证（未体验锁定实际维度，防只看简介打分）。设计见 `docs/01-需求文档.md` §4.5。
+5. **全类型项目（v1.12）**：识别不出技术栈（移动端/桌面/游戏）→ `runnable=false` 导入成功，run 接口 400 拦截；评分材料 = README 全文接口（`GET /api/projects/{id}/readme`，前端 marked+DOMPurify 渲染）+ `demoUrl` 演示链接（教师 PATCH 可编辑）+ ApiTester 接口测试面板（`/api/projects/{id}/run${path}` 代理）。静态子目录 dist/build/public/docs/web 含 index.html 即在线运行（三端仓库 web/ 约定）。
+6. **权限**：后端 `@PreAuthorize` 是唯一权威，前端/移动端拦截只做体验。
+7. **v1.9 设计中（未实现）**：多类型项目支持——项目类型分类（Web/移动/桌面/CLI/其他）、体验通道（沙箱/构建产物/演示媒体/源码走查/Web 终端）、体验凭证（未体验锁定实际维度，防只看简介打分）。设计见 `docs/01-需求文档.md` §4.5。
 
 ## 红线规则（测试失败标准）
 

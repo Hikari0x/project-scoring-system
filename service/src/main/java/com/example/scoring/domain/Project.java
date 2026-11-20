@@ -36,6 +36,10 @@ public class Project {
     @Column(nullable = false, length = 500)
     private String repoUrl;
 
+    /** 演示材料链接（B 站视频/截图页/发布页等）：不可运行项目（移动端/桌面/游戏）的主要评分证据 */
+    @Column(length = 500)
+    private String demoUrl;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private ProjectStatus status;
@@ -115,6 +119,14 @@ public class Project {
 
     public void setRepoUrl(String repoUrl) {
         this.repoUrl = repoUrl;
+    }
+
+    public String getDemoUrl() {
+        return demoUrl;
+    }
+
+    public void setDemoUrl(String demoUrl) {
+        this.demoUrl = demoUrl;
     }
 
     public ProjectStatus getStatus() {

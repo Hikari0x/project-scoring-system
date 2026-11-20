@@ -18,19 +18,47 @@
       <div v-if="p.status === 'SCORING' && p.scoringDeadline" class="text-muted" style="font-size:13px">
         评分截止：{{ fmtDeadline(p.scoringDeadline) }}（到期自动结束）
       </div>
+      <div class="row" v-if="p.demoUrl">
+        <span class="label">演示材料：</span>
+        <a class="link" :href="p.demoUrl" target="_blank" rel="noopener">观看演示 ↗</a>
+      </div>
       <div class="row">
         <span class="label">沙箱：</span>
-        <StatusTag :status="p.runStatus" />
-        <button
-          v-if="p.runStatus !== 'RUNNING' && p.runStatus !== 'STARTING'"
-          class="btn btn-primary"
-          :disabled="p.runStatus === 'STARTING'"
-          @click="onRun(p)"
-        >运行测试</button>
-        <template v-if="p.runStatus === 'RUNNING'">
-          <a class="btn btn-primary" :href="runUrl(p.id)" target="_blank" rel="noopener">打开沙箱</a>
-          <button class="btn btn-ghost" @click="onStop(p)">回收环境</button>
+        <template v-if="p.runnable">
+          <StatusTag :status="p.runStatus" />
+          <button
+            v-if="p.runStatus !== 'RUNNING' && p.runStatus !== 'STARTING'"
+            class="btn btn-primary"
+            :disabled="p.runStatus === 'STARTING'"
+            @click="onRun(p)"
+          >运行测试</button>
+          <template v-if="p.runStatus === 'RUNNING'">
+            <a class="btn btn-primary" :href="runUrl(p.id)" target="_blank" rel="noopener">打开沙箱</a>
+            <button class="btn btn-ghost" @click="onStop(p)">回收环境</button>
+            <button class="btn btn-ghost" @click="toggleTester(p)">
+              {{ testerOpen[p.id] ? '收起接口测试' : '接口测试' }}
+            </button>
+          </template>
         </template>
+        <span v-else class="text-muted not-runnable">
+          该项目类型不支持在线运行（如移动端/桌面应用）——请结合下方「项目说明」与演示材料评分
+        </span>
+      </div>
+      <div v-if="p.runnable && p.runStatus === 'RUNNING' && testerOpen[p.id]" class="tester-box">
+        <div class="tester-title">接口测试（请求经沙箱代理直达被测项目，适合后端 API 类项目）</div>
+        <ApiTester :project-id="p.id" />
+      </div>
+
+      <!-- 项目说明（README）：所有类型项目的核心评分材料，markdown 渲染 -->
+      <div class="readme-row">
+        <button class="btn btn-ghost" @click="toggleReadme(p)">
+          {{ readmeState(p.id).open ? '收起项目说明' : '项目说明（README）' }}
+        </button>
+      </div>
+      <div v-if="readmeState(p.id).open" class="readme-box">
+        <div v-if="readmeState(p.id).loading" class="text-muted">加载中…</div>
+        <div v-else-if="readmeState(p.id).html" class="markdown-body" v-html="readmeState(p.id).html"></div>
+        <div v-else class="text-muted">该项目没有 README</div>
       </div>
 
       <!-- 评分表单：仅评分中项目 -->
@@ -75,10 +103,14 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive } from 'vue'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import AppLayout from '../../components/AppLayout.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import ApiTester from '../../components/ApiTester.vue'
 import { useDataStore } from '../../store/data.js'
+import { api } from '../../api/index.js'
 import { toast } from '../../utils/toast.js'
 
 const menus = [
@@ -94,6 +126,16 @@ const scoringState = (pid) => {
   if (!scoring[pid]) scoring[pid] = { values: {}, loading: false, submitting: false }
   return scoring[pid]
 }
+
+// projectId -> README 渲染状态（markdown → DOMPurify 消毒后 v-html）
+const readmes = reactive({})
+const readmeState = (pid) => {
+  if (!readmes[pid]) readmes[pid] = { open: false, loading: false, html: null }
+  return readmes[pid]
+}
+
+// projectId -> 接口测试面板开关（仅 RUNNING 的可运行项目）
+const testerOpen = reactive({})
 
 onMounted(async () => {
   if (!store.loaded) await store.load()
@@ -174,6 +216,30 @@ async function onStop(p) {
   }
 }
 
+// 展开/收起 README：首次展开时拉取并渲染（marked 解析 + DOMPurify 消毒，防仓库 README 内嵌脚本）
+function toggleReadme(p) {
+  const st = readmeState(p.id)
+  st.open = !st.open
+  if (st.open && st.html == null && !st.loading) {
+    st.loading = true
+    api
+      .getReadme(p.id)
+      .then((md) => {
+        st.html = DOMPurify.sanitize(marked.parse(md || ''))
+      })
+      .catch(() => {
+        st.html = ''
+      })
+      .finally(() => {
+        st.loading = false
+      })
+  }
+}
+
+function toggleTester(p) {
+  testerOpen[p.id] = !testerOpen[p.id]
+}
+
 async function onSubmit(p) {
   const st = scoringState(p.id)
   const items = p.templateItems.map((item) => ({
@@ -205,10 +271,41 @@ async function onSubmit(p) {
 .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; flex-wrap: wrap; }
 .label { color: var(--text-light); }
 .strong { font-size: 18px; font-weight: 700; color: var(--primary); }
+.link { color: var(--primary); text-decoration: none; }
+.not-runnable { font-size: 13px; }
+.tester-box { margin: 4px 0 10px; padding: 12px 14px; background: #F9FAFB; border-radius: 8px; }
+.tester-title { font-size: 13px; color: var(--text-light); margin-bottom: 4px; }
+.readme-row { margin-bottom: 8px; }
+.readme-box {
+  margin-bottom: 10px; padding: 12px 16px; background: #F9FAFB; border-radius: 8px;
+  max-height: 420px; overflow: auto;
+}
 .score-box { margin-top: 12px; padding: 12px 14px; background: #F9FAFB; border-radius: 8px; }
 .score-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
 .dim-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .dim-name { flex: 1; font-size: 14px; }
 .dim-input { width: 120px; }
 .score-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+
+/* README markdown 渲染基础排版 */
+.markdown-body { font-size: 14px; line-height: 1.7; color: var(--text, #111827); }
+.markdown-body :deep(h1) { font-size: 20px; margin: 14px 0 8px; }
+.markdown-body :deep(h2) { font-size: 17px; margin: 12px 0 6px; }
+.markdown-body :deep(h3) { font-size: 15px; margin: 10px 0 6px; }
+.markdown-body :deep(p) { margin: 6px 0; }
+.markdown-body :deep(ul), .markdown-body :deep(ol) { padding-left: 22px; margin: 6px 0; }
+.markdown-body :deep(code) {
+  background: #EEF2F7; padding: 1px 5px; border-radius: 4px;
+  font-family: monospace; font-size: 12.5px;
+}
+.markdown-body :deep(pre) {
+  background: #1F2937; color: #F9FAFB; padding: 10px 12px; border-radius: 8px;
+  overflow: auto; margin: 8px 0;
+}
+.markdown-body :deep(pre code) { background: transparent; color: inherit; padding: 0; }
+.markdown-body :deep(img) { max-width: 100%; border-radius: 6px; }
+.markdown-body :deep(a) { color: var(--primary); }
+.markdown-body :deep(table) { border-collapse: collapse; margin: 8px 0; }
+.markdown-body :deep(th), .markdown-body :deep(td) { border: 1px solid #E5E7EB; padding: 4px 10px; font-size: 13px; }
+.markdown-body :deep(blockquote) { border-left: 3px solid #E5E7EB; padding-left: 10px; color: #6B7280; margin: 8px 0; }
 </style>

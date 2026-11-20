@@ -5,6 +5,7 @@ import com.example.scoring.dto.ImportProjectRequest;
 import com.example.scoring.dto.OpenScoringRequest;
 import com.example.scoring.dto.ProjectView;
 import com.example.scoring.dto.ReviewRequest;
+import com.example.scoring.dto.UpdateProjectRequest;
 import com.example.scoring.security.SecurityUtils;
 import com.example.scoring.service.ProjectCleanupService;
 import com.example.scoring.service.ProjectImportService;
@@ -14,6 +15,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -57,6 +59,20 @@ public class ProjectController {
         return ApiResponse.ok(projectService.view(
                 projectImportService.importProject(request, SecurityUtils.currentUserId()).getId(),
                 true, SecurityUtils.currentUserId()));
+    }
+
+    /** 编辑项目资料（仅教师）：标题/描述/演示链接（不可运行项目的核心评分证据）。 */
+    @PatchMapping("/api/teacher/projects/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ApiResponse<ProjectView> updateMeta(@PathVariable Long id,
+                                               @RequestBody UpdateProjectRequest request) {
+        return ApiResponse.ok(projectService.updateMeta(id, request));
+    }
+
+    /** 项目 README 全文（Markdown 原文，前端渲染）：所有类型项目的核心评分材料；学生仅已发布项目。 */
+    @GetMapping("/api/projects/{id}/readme")
+    public ApiResponse<String> readme(@PathVariable Long id) {
+        return ApiResponse.ok(projectService.readme(id, isTeacher(), SecurityUtils.currentUserId()));
     }
 
     /** 教师内部评测：≥60 发布到测试列表，<60 驳回可重评。 */

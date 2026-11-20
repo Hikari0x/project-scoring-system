@@ -164,6 +164,7 @@
 |---|---|---|
 | id | long | 项目 id |
 | title / description / repoUrl | string | 标题 / 描述 / Git 地址（内置为 `builtin://library-system`） |
+| demoUrl | string? | 演示材料链接（视频/截图页/发布页）；不可运行项目（移动端/桌面/游戏源码等）的核心评分证据 |
 | status | string | `IMPORTED/IN_REVIEW/PENDING/SCORING/FINISHED` |
 | publisherName | string | 发布教师账号名 |
 | createdAt / closedAt | datetime? | 创建 / 关闭评分时间（可空） |
@@ -176,7 +177,7 @@
 | templateItems | array | 项目维度快照：`{id, dimensionName, weight}` |
 | reviewScore / reviewNote / runCommand | mixed? | **仅教师可见**；用户端为 null |
 | builtin | boolean | 是否内置项目 |
-| runnable | boolean | 是否有可运行源码（`sourcePath` 非空）；演示/纯导入项目为 false，前端据此隐藏「运行测试」入口 |
+| runnable | boolean | 是否支持在线运行：`builtin` 或 `runCommand` 非空（识别出可监听端口的启动命令）。移动端/桌面/游戏源码等不可运行项目为 false，前端隐藏「运行测试」并展示 README + 演示链接 + 接口测试面板 |
 
 ```json
 { "code": 0, "message": "success", "data": [ {
@@ -202,6 +203,7 @@
 | repoUrl | string | 是 | Git 地址，全局唯一 |
 | title | string | 否 | 项目标题；留空自动取仓库地址末段（去 `.git`） |
 | description | string | 否 | 项目描述；留空自动读仓库 README 首段 |
+| demoUrl | string? | 否 | 演示材料链接（视频/截图页/发布页），须 `http(s)://` 开头，≤500 字符 |
 | templateId | long | 是 | 评分模板 id（见 2.5） |
 | weights | array? | 否 | 权重微调；缺省用模板默认 |
 
@@ -217,9 +219,39 @@
 }
 ```
 
-**成功 200**：`Project`（status=IMPORTED，runCommand 为识别出的启动命令）。
+**成功 200**：`Project`（status=IMPORTED）。识别出可运行技术栈时 `runCommand` 非空、`runnable=true`；**未识别出（移动端/桌面/游戏源码等）不报错**，`runCommand=null`、`runnable=false`，建议补充 `demoUrl` 演示材料。
 
-**错误**：`400` clone 失败 / 技术栈无法识别 / 权重合计 ≠ 100 / 仓库地址重复；`409` 校验不通过。
+**错误**：`400` clone 失败 / **仓库为空（无任何提交或文件）** / 权重合计 ≠ 100 / 仓库地址重复；`409` 校验不通过。
+
+### 2.2.1 PATCH /api/teacher/projects/{id}（TEACHER）
+
+编辑项目元信息（标题 / 描述 / 演示链接），全类型项目均可随时修改。
+
+**请求体**（三字段均可选，至少传一个）
+
+| 字段 | 类型 | 必填 | 校验 |
+|---|---|---|---|
+| title | string | 否 | 非空时 1~128 字符 |
+| description | string? | 否 | ≤2000 字符，可置空 |
+| demoUrl | string? | 否 | 非空时须 `http(s)://` 开头且 ≤500 字符，可置空 |
+
+**成功 200**：`Project`（更新后的元信息）。
+
+**错误**：`400` 参数校验失败；`404` 项目不存在。
+
+### 2.2.2 GET /api/projects/{id}/readme（登录）
+
+获取项目 README 全文（Markdown 原文），供前端渲染。查找顺序：`README.md` → `readme.md` → `README.rst` → `README.txt` → `README`，大小 ≤256KB。
+
+**可见性**：TEACHER 任意状态可读；STUDENT 仅已发布（SCORING/FINISHED）项目可读。
+
+**成功 200**：
+
+```json
+{ "code": 0, "message": "success", "data": { "content": "# 项目标题\n\nREADME 正文（Markdown 原文）…" } }
+```
+
+**错误**：`404` 项目不存在 / 未发布（学生）/ 项目没有 README（message：`该项目没有 README`）。
 
 ### 2.3 POST /api/teacher/projects/{id}/review（TEACHER）
 
@@ -279,7 +311,7 @@
 
 **成功 200**：`Project`（runStatus=RUNNING + runPort）。
 
-**错误**：`403` 用户访问未发布项目；`500` 构建/启动失败（看运行日志）；`503` Docker 未启动（提示 `colima start` / 启动 Docker Engine）。
+**错误**：`400` 该项目不支持在线运行（移动端/桌面应用等，message 提示改用 README 与演示材料评分）；`403` 用户访问未发布项目；`500` 构建/启动失败（看运行日志）；`503` Docker 未启动（提示 `colima start` / 启动 Docker Engine）。
 
 ### 2.7 POST /api/projects/{id}/stop（登录）
 

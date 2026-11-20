@@ -13,10 +13,15 @@ import com.example.scoring.dto.ProjectView;
 import com.example.scoring.dto.ReviewRequest;
 import com.example.scoring.dto.ScoreItemRequest;
 import com.example.scoring.dto.TemplateItemView;
+import com.example.scoring.dto.UpdateProjectRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,13 +37,16 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final ScoreRepository scoreRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
+    private final SandboxWorkspaceManager workspaceManager;
 
     public ProjectService(ProjectRepository projectRepository,
                           ScoreRepository scoreRepository,
-                          ProjectTemplateItemRepository projectTemplateItemRepository) {
+                          ProjectTemplateItemRepository projectTemplateItemRepository,
+                          SandboxWorkspaceManager workspaceManager) {
         this.projectRepository = projectRepository;
         this.scoreRepository = scoreRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
+        this.workspaceManager = workspaceManager;
     }
 
     /**
@@ -148,6 +156,71 @@ public class ProjectService {
                 .orElseThrow(() -> new BusinessException(404, "项目不存在"));
     }
 
+    /**
+     * 教师编辑项目资料（标题/描述/演示链接）：演示链接是不可运行项目（移动端/桌面/游戏）
+     * 的核心评分证据，导入后常需补填。字段级更新：请求里出现（含空串）即更新，null 表示不改。
+     */
+    @Transactional
+    public ProjectView updateMeta(Long projectId, UpdateProjectRequest request) {
+        Project p = requireProject(projectId);
+        if (request.title() != null) {
+            if (request.title().isBlank() || request.title().trim().length() > 128) {
+                throw new BusinessException(400, "标题不能为空且不超过 128 字");
+            }
+            p.setTitle(request.title().trim());
+        }
+        if (request.description() != null) {
+            if (request.description().length() > 2000) {
+                throw new BusinessException(400, "描述不超过 2000 字");
+            }
+            p.setDescription(request.description().trim());
+        }
+        if (request.demoUrl() != null) {
+            String url = request.demoUrl().trim();
+            if (!url.isEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                throw new BusinessException(400, "演示链接须以 http:// 或 https:// 开头");
+            }
+            if (url.length() > 500) {
+                throw new BusinessException(400, "演示链接不超过 500 字");
+            }
+            p.setDemoUrl(url.isEmpty() ? null : url);
+        }
+        return toView(projectRepository.save(p), true);
+    }
+
+    /**
+     * 读项目 README 全文（Markdown 原文，前端渲染）：
+     * 所有类型项目（含不可运行）的核心评分材料；学生仅已发布项目可读。
+     * 未找到/超限（256KB）抛 404 由前端隐藏"项目说明"区。
+     */
+    @Transactional
+    public String readme(Long projectId, boolean admin, Long userId) {
+        Project p = requireProject(projectId);
+        expireIfNeeded(p);
+        if (!admin && !isPublished(p.getStatus())) {
+            throw new BusinessException(403, "项目未发布，不可访问");
+        }
+        Path workspace = workspaceManager.workspaceOf(p);
+        if (workspace == null) {
+            throw new BusinessException(404, "该项目没有 README");
+        }
+        for (String name : new String[]{"README.md", "readme.md", "README.rst", "README.txt", "README"}) {
+            Path f = workspace.resolve(name);
+            if (!Files.isRegularFile(f)) {
+                continue;
+            }
+            try {
+                if (Files.size(f) > 256 * 1024) {
+                    throw new BusinessException(404, "该项目没有 README");
+                }
+                return Files.readString(f, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new BusinessException(500, "README 读取失败：" + e.getMessage());
+            }
+        }
+        throw new BusinessException(404, "该项目没有 README");
+    }
+
     private boolean isPublished(ProjectStatus status) {
         return status == ProjectStatus.PENDING
                 || status == ProjectStatus.SCORING
@@ -215,6 +288,7 @@ public class ProjectService {
                 p.getTitle(),
                 p.getDescription(),
                 p.getRepoUrl(),
+                p.getDemoUrl(),
                 p.getStatus(),
                 p.getPublisher().getName(),
                 p.getCreatedAt(),
@@ -229,7 +303,7 @@ public class ProjectService {
                 admin ? p.getReviewScore() : null,
                 admin ? p.getReviewNote() : null,
                 admin ? p.getRunCommand() : null,
-                p.isBuiltin() || (p.getSourcePath() != null && !p.getSourcePath().isBlank()),
+                p.isBuiltin() || (p.getRunCommand() != null && !p.getRunCommand().isBlank()),
                 p.isBuiltin());
     }
 }

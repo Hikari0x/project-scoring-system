@@ -2,6 +2,45 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.12 · 全类型项目导入：不可运行项目可评分（2026-11-21）
+
+> 背景：鸿蒙 ArkTS 项目（如 mark-reading）等移动端/桌面/游戏项目无法在 HTTP 沙箱中运行，此前导入直接 400 拒绝。本轮确立「评分证据分层」模型：在线运行只是证据来源之一，README + 演示链接 + 接口测试 + 代码本身同为合法评分依据。
+
+### 1. 后端：全类型导入与评分材料
+
+| 内容 | 说明 |
+|---|---|
+| `tryDetectRunCommand`（新） | 识别失败返回 null 不抛错（供导入用）；原 `detectRunCommand` 保留抛 400 版本作构建兜底 |
+| 全类型导入 | 识别不出技术栈 → `runCommand=null` 导入成功（`runnable=false`）；**仅空仓库才 400 拒绝**。`runnable` 语义改为 `builtin \|\| runCommand 非空` |
+| `demoUrl` 演示材料字段 | `Project`/`ProjectView`/`ImportProjectRequest` 新增；导入可填，`PATCH /api/teacher/projects/{id}`（新，title/description/demoUrl）可改（demoUrl 须 http(s):// ≤500） |
+| README 接口 | `GET /api/projects/{id}/readme`（新）：README.md/readme.md/README.rst/README.txt/README 顺序查找，≤256KB；学生仅已发布可读，无 README 404「该项目没有 README」 |
+| 静态子目录识别 | `dist`/`build`/`public`/`docs`/`web` 之一含 `index.html` → `python3 -m http.server {port} -d {子目录}`；覆盖游戏构建产物与三端仓库（web/server/mobile）约定 |
+| run 拦截 | `doStart` 发现 runCommand 空白 → 400「该项目类型不支持在线运行（如移动端/桌面应用），请通过项目 README 与演示材料评分」 |
+
+### 2. 后端：导入与端口健壮性修复
+
+| 内容 | 说明 |
+|---|---|
+| H2 自增 id 复用撞目录（修复） | 导入失败回滚后 id 被下个导入复用，残留 `data/projects/{id}/workspace` 让 `git clone` 报 128「目标已存在」；现 clone 前强制 `deleteDirectoryTree` 清空目标目录，所有失败路径统一回滚 DB + 清理工作区 |
+| 端口池 isOpen 探测（修复） | colima 端口转发不绑宿主端口，纯 `ServerSocket` bind 测试误判空闲 → `docker run` 125；`allocate` 内加 HTTP `isOpen` 探测兜底 |
+| 端口归属表（修复） | `RunEnvService.portOwners`（port→projectId）：僵尸纠正/回收仅 `remove(port, projectId)` 成功才释放，防止误释放其他项目在池内的端口 |
+
+### 3. 前端：评分材料展示与编辑
+
+| 内容 | 说明 |
+|---|---|
+| `Score.vue` 重写（学生） | `!runnable` 显示提示文案并隐藏运行入口；demoUrl「观看演示 ↗」；README 折叠区（marked 解析 + DOMPurify 消毒 + v-html，防 XSS）；RUNNING 时「接口测试」开关 |
+| `ApiTester.vue`（新） | mini-Postman：method + path + body → fetch `/api/projects/{id}/run${path}` 沙箱代理，显示 status/耗时/响应体；后端项目评分证据 |
+| `Projects.vue`（教师） | 导入表单加 demoUrl；toast 适配（runCommand null → 提示补充演示材料）；行内「编辑」弹窗（title/description/demoUrl → PATCH）；标题列「演示↗」链接 |
+| 依赖 | 新增 `marked` + `dompurify` |
+
+### 验证
+
+- `mvn test`：46/46 通过（静态子目录 dist/web 两测例）；前端 `test:score` 通过、`npm run build` 通过；
+- 运行时实测（cnb 真实项目）：TwineGame（dist 游戏构建产物，runnable=true，`-d dist`，浏览器可玩，18001 端口与三端 fixture 18000 并存）；NFA-Minimal / bbmv / hua-xiao-ma（识别不出 → runnable=false 导入成功）；mark-reading 鸿蒙旧结构 runnable=false、run 400 拦截、PATCH demoUrl、readme 404 均正确；
+- 三端结构 fixture（web/+server/+mobile/+docs/）：`web/` 识别 → RUNNING → 代理返回 Web 首页 200，readme 接口返回根 README；
+- 端口修复验证：18000 被运行中项目占用时新项目自动分到 18001（isOpen 探测生效）；旧实例僵尸纠正不再释放他人端口（portOwners 生效）。
+
 ## v1.11 · Python 项目导入识别增强 + 空仓库明确报错（2026-11-20）
 
 ### 1. 技术栈识别集中化（导入与构建共用唯一权威）

@@ -70,8 +70,12 @@ export const api = {
 
   // 项目
   getProjects: () => req('/projects'),
-  // 添加 Git 项目（仅教师）：git 地址 + 标题/描述 + 模板（可微调权重）
+  // 添加 Git 项目（仅教师）：git 地址 + 标题/描述/演示链接 + 模板（可微调权重）
   importProject: (payload) => req('/teacher/projects/import', { method: 'POST', body: payload }),
+  // 教师编辑项目资料：标题/描述/演示链接（不可运行项目的核心评分证据）
+  updateProject: (id, payload) => req(`/teacher/projects/${id}`, { method: 'PATCH', body: payload }),
+  // 项目 README 全文（Markdown 原文，前端渲染）
+  getReadme: (id) => req(`/projects/${id}/readme`),
   // 教师内部评测：≥60 发布，<60 驳回
   reviewProject: (id, payload) => req(`/teacher/projects/${id}/review`, { method: 'POST', body: payload }),
   // 删除项目（仅教师，非内置）：级联清理容器/镜像/本地源码与评分数据

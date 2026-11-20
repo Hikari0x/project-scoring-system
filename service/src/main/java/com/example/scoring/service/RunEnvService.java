@@ -61,6 +61,9 @@ public class RunEnvService {
     /** projectId → 生命周期互斥锁：并发双击 start 会创建两个容器，必须串行化。 */
     private final ConcurrentHashMap<Long, Object> lifecycleLocks = new ConcurrentHashMap<>();
 
+    /** 本实例分配的端口归属 port → projectId：僵尸纠正/停止时只释放自己名下的端口，防止误释放他项目端口。 */
+    private final ConcurrentHashMap<Integer, Long> portOwners = new ConcurrentHashMap<>();
+
     public RunEnvService(ProjectRepository projectRepository,
                          ProjectService projectService,
                          SandboxWorkspaceManager workspaceManager,
@@ -87,13 +90,17 @@ public class RunEnvService {
         if (!admin && !isPublished(p.getStatus())) {
             throw new BusinessException(403, "项目未发布，不可运行");
         }
+        if (p.getRunCommand() == null || p.getRunCommand().isBlank()) {
+            throw new BusinessException(400,
+                    "该项目类型不支持在线运行（如移动端/桌面应用），请通过项目 README 与演示材料评分");
+        }
         if (p.getRunStatus() == RunStatus.RUNNING || p.getRunStatus() == RunStatus.STARTING) {
             if (containerRunner.containerRunning(projectId)) {
                 return projectService.view(projectId, admin, userId);
             }
             // 僵尸状态：后端重启/容器被外部删除导致 DB 与实际不符，重置后继续启动
             log.info("项目 {} 状态为 {} 但容器不存在，重置后重新启动", projectId, p.getRunStatus());
-            releasePortSafely(p.getRunPort());
+            releasePortSafely(p.getRunPort(), projectId);
             p.setRunPort(null);
             p.setRunStatus(RunStatus.NOT_STARTED);
         }
@@ -130,6 +137,7 @@ public class RunEnvService {
 
             int port = portPool.allocate();
             allocatedPort = port;
+            portOwners.put(port, projectId);
             containerRunner.startContainer(projectId, port, containerMemory, containerCpus, logFile);
 
             if (!portPool.waitUntilOpen(port, healthTimeoutMs)) {
@@ -151,10 +159,10 @@ public class RunEnvService {
             log.info("项目 {} 容器已启动：127.0.0.1:{}", projectId, port);
             return projectService.view(projectId, admin, userId);
         } catch (BusinessException e) {
-            releasePortSafely(allocatedPort);
+            releasePortSafely(allocatedPort, projectId);
             throw e;
         } catch (Exception e) {
-            releasePortSafely(allocatedPort);
+            releasePortSafely(allocatedPort, projectId);
             containerRunner.removeContainerQuietly(projectId);
             p.setRunStatus(RunStatus.FAILED);
             p.setRunPort(null);
@@ -173,7 +181,7 @@ public class RunEnvService {
             Path logFile = artifactsDirOf(p).resolve("run.log");
             containerRunner.appendContainerLogs(projectId, logFile);
             containerRunner.removeContainerQuietly(projectId);
-            releasePortSafely(p.getRunPort());
+            releasePortSafely(p.getRunPort(), projectId);
             p.setRunStatus(RunStatus.STOPPED);
             p.setRunPort(null);
             projectRepository.save(p);
@@ -186,8 +194,9 @@ public class RunEnvService {
         return lifecycleLocks.computeIfAbsent(projectId, k -> new Object());
     }
 
-    private void releasePortSafely(Integer port) {
-        if (port != null) {
+    /** 释放端口：仅当该端口确属此项目（本实例分配）才回收，防止僵尸纠正时误释放其他项目的端口。 */
+    private void releasePortSafely(Integer port, Long projectId) {
+        if (port != null && portOwners.remove(port, projectId)) {
             portPool.release(port);
         }
     }

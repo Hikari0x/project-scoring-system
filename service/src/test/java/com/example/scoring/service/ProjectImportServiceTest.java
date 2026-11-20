@@ -147,16 +147,38 @@ class ProjectImportServiceTest {
     }
 
     @Test
-    @DisplayName("栈识别：有 Python 标志文件但找不到入口时报明确 400")
-    void detectRunCommand_pythonMarkerNoEntry(@TempDir Path dir) throws IOException {
-        Files.write(dir.resolve("requirements.txt"), "flask\n".getBytes(StandardCharsets.UTF_8));
-        BusinessException ex = assertThrows(BusinessException.class, () -> service.detectRunCommand(dir));
-        assertTrue(ex.getMessage().contains("未找到可运行入口"));
+    @DisplayName("栈识别：游戏/前端构建产物（dist/index.html）按静态站托管子目录")
+    void detectRunCommand_distIndexHtml(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("dist"));
+        Files.write(dir.resolve("dist").resolve("index.html"), "<html/>".getBytes(StandardCharsets.UTF_8));
+        assertEquals("python3 -m http.server {port} -d dist", service.detectRunCommand(dir));
+        String df = generator.generate(dir);
+        assertTrue(df.contains("python3 -m http.server ${PORT} -d dist"));
     }
 
     @Test
-    @DisplayName("栈识别：完全无法识别时报 400 并列出支持的标志文件")
+    @DisplayName("栈识别：三端项目约定（web/server/mobile）——web/index.html 按静态站托管")
+    void detectRunCommand_threeTierWebDir(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("web"));
+        Files.write(dir.resolve("web").resolve("index.html"), "<html/>".getBytes(StandardCharsets.UTF_8));
+        Files.createDirectories(dir.resolve("mobile"));
+        Files.write(dir.resolve("mobile").resolve("oh-package.json5"), "{}".getBytes(StandardCharsets.UTF_8));
+        assertEquals("python3 -m http.server {port} -d web", service.detectRunCommand(dir));
+        String df = generator.generate(dir);
+        assertTrue(df.contains("python3 -m http.server ${PORT} -d web"));
+    }
+
+    @Test
+    @DisplayName("栈识别：有 Python 标志文件但找不到入口时 tryDetect 返回 null（不可运行）")
+    void detectRunCommand_pythonMarkerNoEntry(@TempDir Path dir) throws IOException {
+        Files.write(dir.resolve("requirements.txt"), "flask\n".getBytes(StandardCharsets.UTF_8));
+        assertNull(generator.tryDetectRunCommand(dir));
+    }
+
+    @Test
+    @DisplayName("栈识别：完全无法识别时 detectRunCommand 报 400、tryDetect 返回 null")
     void detectRunCommand_unknown(@TempDir Path dir) {
+        assertNull(generator.tryDetectRunCommand(dir));
         BusinessException ex = assertThrows(BusinessException.class, () -> service.detectRunCommand(dir));
         assertTrue(ex.getMessage().contains("无法识别项目技术栈"));
     }

@@ -27,6 +27,7 @@
               <td>
                 {{ p.title }}
                 <span v-if="p.builtin" class="badge">内置</span>
+                <a v-if="p.demoUrl" class="demo-link" :href="p.demoUrl" target="_blank" rel="noopener" title="演示材料">演示↗</a>
               </td>
               <td class="text-muted desc-cell">{{ p.description }}</td>
               <td>
@@ -84,6 +85,12 @@
                   class="btn btn-danger"
                   @click="onDelete(p)"
                 >删除</button>
+                <!-- 编辑资料：标题/描述/演示链接（不可运行项目的核心评分证据） -->
+                <button
+                  v-if="!p.builtin"
+                  class="btn btn-ghost"
+                  @click="openEdit(p)"
+                >编辑</button>
               </td>
             </tr>
             <!-- 教师参与评分展开区 -->
@@ -142,6 +149,10 @@
           <textarea v-model.trim="importForm.description" class="input" rows="2" placeholder="留空自动读取仓库 README 简介"></textarea>
         </div>
         <div class="field">
+          <label>演示材料链接（选填）</label>
+          <input v-model.trim="importForm.demoUrl" class="input" placeholder="https:// 演示视频/截图页/发布页；移动端、桌面等不可运行项目的核心评分证据" />
+        </div>
+        <div class="field">
           <label>评分模板 *</label>
           <select v-model.number="importForm.templateId" class="input" @change="onTemplateChange">
             <option :value="null" disabled>请选择模板</option>
@@ -165,6 +176,31 @@
           <button class="btn btn-ghost" @click="showImport = false">取消</button>
           <button class="btn btn-primary" :disabled="importing" @click="doImport">
             {{ importing ? '克隆中…' : '导入' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 编辑项目资料弹窗：标题/描述/演示链接 -->
+    <div class="modal-mask" v-if="editing" @click.self="editing = null">
+      <div class="modal-card wide">
+        <div class="modal-title">编辑项目资料：{{ editing.title }}</div>
+        <div class="field">
+          <label>项目标题</label>
+          <input v-model.trim="editForm.title" class="input" />
+        </div>
+        <div class="field">
+          <label>项目描述</label>
+          <textarea v-model.trim="editForm.description" class="input" rows="3"></textarea>
+        </div>
+        <div class="field">
+          <label>演示材料链接（视频/截图页/发布页；传空可清除）</label>
+          <input v-model.trim="editForm.demoUrl" class="input" placeholder="https://…" />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" @click="editing = null">取消</button>
+          <button class="btn btn-primary" :disabled="editSubmitting" @click="doEdit">
+            {{ editSubmitting ? '保存中…' : '保存' }}
           </button>
         </div>
       </div>
@@ -292,7 +328,7 @@ const store = useDataStore()
 
 const showImport = ref(false)
 const importing = ref(false)
-const importForm = reactive({ repoUrl: '', title: '', description: '', templateId: null })
+const importForm = reactive({ repoUrl: '', title: '', description: '', demoUrl: '', templateId: null })
 const weightForm = reactive({}) // templateItemId -> weight
 
 const reviewing = ref(null) // Project
@@ -348,6 +384,7 @@ function openImport() {
   importForm.repoUrl = ''
   importForm.title = ''
   importForm.description = ''
+  importForm.demoUrl = ''
   importForm.templateId = null
   Object.keys(weightForm).forEach((k) => delete weightForm[k])
   showImport.value = true
@@ -387,15 +424,53 @@ async function doImport() {
       repoUrl: importForm.repoUrl,
       title: importForm.title,
       description: importForm.description,
+      demoUrl: importForm.demoUrl,
       templateId: importForm.templateId,
       weights,
     })
-    toast(`导入成功（技术栈已识别：${p.runCommand}）`)
+    // v1.12：识别不出可运行栈（移动端/桌面/游戏等）也导入成功，仅隐藏运行入口
+    toast(
+      p.runCommand
+        ? `导入成功（技术栈已识别：${p.runCommand}）`
+        : '导入成功：未识别出可运行技术栈（移动端/桌面类），运行入口已隐藏，建议补充演示材料链接',
+    )
     showImport.value = false
   } catch (e) {
     toast(e.message || '导入失败', 'error')
   } finally {
     importing.value = false
+  }
+}
+
+// ---------- 编辑项目资料（标题/描述/演示链接） ----------
+const editing = ref(null) // Project
+const editForm = reactive({ title: '', description: '', demoUrl: '' })
+const editSubmitting = ref(false)
+function openEdit(p) {
+  editing.value = p
+  editForm.title = p.title
+  editForm.description = p.description || ''
+  editForm.demoUrl = p.demoUrl || ''
+}
+async function doEdit() {
+  if (editSubmitting.value) return
+  if (!editForm.title) {
+    toast('标题不能为空', 'error')
+    return
+  }
+  if (editForm.demoUrl && !/^https?:\/\//.test(editForm.demoUrl)) {
+    toast('演示链接须以 http:// 或 https:// 开头', 'error')
+    return
+  }
+  editSubmitting.value = true
+  try {
+    await store.updateProject(editing.value.id, { ...editForm })
+    toast('项目资料已更新')
+    editing.value = null
+  } catch (e) {
+    toast(e.message || '保存失败', 'error')
+  } finally {
+    editSubmitting.value = false
   }
 }
 
@@ -575,6 +650,7 @@ async function doScore(p) {
   background: #EDE9FE; color: #6D28D9; font-size: 11px;
 }
 .desc-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.demo-link { margin-left: 6px; font-size: 12px; color: var(--primary); text-decoration: none; }
 .ops { display: flex; gap: 6px; flex-wrap: wrap; }
 .link { color: var(--primary); text-decoration: none; }
 .sandbox-link { margin-top: 4px; }

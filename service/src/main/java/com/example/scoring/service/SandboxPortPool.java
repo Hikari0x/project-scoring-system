@@ -33,6 +33,12 @@ public class SandboxPortPool {
             if (!allocated.add(port)) {
                 continue; // 已被本服务分配给其他沙箱
             }
+            // colima/docker-desktop 的端口转发不绑定宿主端口，bind 测试看不见已映射端口；
+            // 用 HTTP 探测兜底：已有沙箱在响应的端口直接跳过，否则 docker run 报 125 端口冲突
+            if (isOpen(port)) {
+                allocated.remove(port);
+                continue;
+            }
             try (ServerSocket ss = new ServerSocket(port)) {
                 return port;
             } catch (IOException e) {
