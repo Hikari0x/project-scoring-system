@@ -2,6 +2,33 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.11 · Python 项目导入识别增强 + 空仓库明确报错（2026-11-20）
+
+### 1. 技术栈识别集中化（导入与构建共用唯一权威）
+
+`DockerfileGenerator` 新增 `detectRunCommand`/`pythonEntry`/`isPythonProject` 公开方法；`ProjectImportService` 注入并委托（原 `detectRunCommand` 中的重复映射删除），识别规则改一处即两端生效。
+
+### 2. Python 识别扩展（用户实际仓库 news-text-classifier 导入失败驱动）
+
+| 内容 | 说明 |
+|---|---|
+| 标志文件 | `requirements.txt`/`pyproject.toml`/`setup.py`/`Pipfile`/`poetry.lock`（原来仅 requirements.txt） |
+| 入口识别 | 优先级：`manage.py`（Django）→ `app.py`/`main.py`/`server.py`/`run.py`/`wsgi.py`/`asgi.py` → 根目录唯一 `.py` 文件兜底（原来仅写死 app.py） |
+| 框架感知 | 依赖声明（requirements.txt/pyproject.toml 内容）含 `streamlit` → `streamlit run {入口} --server.port`；含 `gradio` → `GRADIO_SERVER_PORT={port}`；Django → `manage.py runserver 0.0.0.0:{port}`；否则 `python3 {入口} --port {port}` |
+| 依赖安装 | 有 `requirements.txt` 清华源 `pip install -r`；仅 `pyproject.toml` 时 `pip install .` |
+| 明确报错 | 有 Python 标志但找不到入口 → 400「检测到 Python 项目但未找到可运行入口」；无法识别报错补充 `build.gradle` 与 Python 标志提示 |
+
+### 3. 空仓库明确报错
+
+`git clone` 对空仓库会"成功"但目录无内容，此前落入"无法识别技术栈"误导用户；现 clone 后检查工作区（除 `.git` 外无任何内容）→ 400「仓库为空（没有任何提交或文件），请先推送代码到仓库后再导入」，并回滚项目记录与工作区目录。
+
+### 验证
+
+- `mvn test`：44/44 通过（`ProjectImportServiceTest` 7→19：Django/Streamlit/Gradio/自定义入口 server.py/单文件 py/pyproject-only/无入口报错/各栈 Dockerfile 内容）；
+- 运行时实测（macOS + colima + Docker 29）：
+  - 空仓库（用户仓库 news-text-classifier，尚无任何提交）导入 → 400「仓库为空…」明确报错；
+  - Python fixture（自定义入口 `server.py` + requirements.txt）导入（run_command=`python3 server.py --port {port}`）→ Docker 构建 → RUNNING → 代理 200 → 删除级联清理（容器/镜像/工作区）全部通过。
+
 ## v1.10 · 运行环境容器化（Docker）+ 项目删除 + 打分输入钳位（2026-11-20）
 
 ### 1. 沙箱进程池 → Docker 容器（核心）

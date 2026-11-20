@@ -49,6 +49,7 @@ public class ProjectImportService {
     private final ScoreTemplateRepository templateRepository;
     private final ScoreTemplateItemRepository templateItemRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
+    private final DockerfileGenerator dockerfileGenerator;
 
     @Value("${app.run.data-dir:./data/projects}")
     private String dataDir;
@@ -57,12 +58,14 @@ public class ProjectImportService {
                                 UserRepository userRepository,
                                 ScoreTemplateRepository templateRepository,
                                 ScoreTemplateItemRepository templateItemRepository,
-                                ProjectTemplateItemRepository projectTemplateItemRepository) {
+                                ProjectTemplateItemRepository projectTemplateItemRepository,
+                                DockerfileGenerator dockerfileGenerator) {
         this.projectRepository = projectRepository;
         this.userRepository = userRepository;
         this.templateRepository = templateRepository;
         this.templateItemRepository = templateItemRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
+        this.dockerfileGenerator = dockerfileGenerator;
     }
 
     @Transactional
@@ -96,6 +99,14 @@ public class ProjectImportService {
             projectRepository.delete(project);
             log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
             throw new BusinessException(400, "Git 仓库克隆失败：" + e.getMessage());
+        }
+
+        // 空仓库（无任何提交）clone 成功但目录无内容：给出明确报错并回滚
+        if (isRepoEmpty(workspace)) {
+            projectRepository.delete(project);
+            deleteDirectoryTree(workspace.getParent());
+            log.warn("导入失败，仓库 {} 为空，已回滚项目 {}", repoUrl, project.getId());
+            throw new BusinessException(400, "仓库为空（没有任何提交或文件），请先推送代码到仓库后再导入");
         }
 
         // 描述未手动填写：尝试读仓库 README 首段文字作为简介
@@ -184,29 +195,39 @@ public class ProjectImportService {
         }
     }
 
-    /** 识别技术栈并生成启动命令（{port} 占位符由沙箱替换）。 */
+    /** 识别技术栈并生成启动命令（{port} 占位符由运行环境替换）；识别逻辑统一在 DockerfileGenerator。 */
     String detectRunCommand(Path workspace) {
-        boolean packageJson = Files.exists(workspace.resolve("package.json"));
-        boolean pom = Files.exists(workspace.resolve("pom.xml"))
-                || Files.exists(workspace.resolve("build.gradle"));
-        boolean python = Files.exists(workspace.resolve("requirements.txt"))
-                || Files.exists(workspace.resolve("app.py"))
-                || Files.exists(workspace.resolve("main.py"));
-        boolean staticHtml = Files.exists(workspace.resolve("index.html"));
+        return dockerfileGenerator.detectRunCommand(workspace);
+    }
 
-        if (packageJson) {
-            return "npm run dev -- --host 0.0.0.0 --port {port}";
+    /** clone 后的仓库是否没有任何内容（仅 .git 目录或完全为空）。 */
+    private boolean isRepoEmpty(Path workspace) {
+        if (!Files.isDirectory(workspace)) {
+            return true;
         }
-        if (pom) {
-            return "java -jar $(ls target/*.jar | head -1) --server.port={port}";
+        try (var stream = Files.list(workspace)) {
+            return stream.noneMatch(p -> !p.getFileName().toString().equals(".git"));
+        } catch (IOException e) {
+            return true;
         }
-        if (python) {
-            return "python3 app.py --port {port}";
+    }
+
+    /** 递归删除目录树（导入失败回滚时清理工作区；删除失败仅记录日志不影响主流程）。 */
+    private void deleteDirectoryTree(Path dir) {
+        if (dir == null || !Files.exists(dir)) {
+            return;
         }
-        if (staticHtml) {
-            return "python3 -m http.server {port}";
+        try (var stream = Files.walk(dir)) {
+            stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.delete(p);
+                } catch (IOException ignored) {
+                    // 清理失败不影响主流程
+                }
+            });
+        } catch (IOException e) {
+            log.warn("清理工作区 {} 失败：{}", dir, e.getMessage());
         }
-        throw new BusinessException(400, "无法识别项目技术栈（未发现 package.json/pom.xml/requirements.txt/index.html）");
     }
 
     /** 从模板复制维度快照；weights 非空时应用权重覆盖（校验合计 100%）。 */
