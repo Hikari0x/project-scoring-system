@@ -1,7 +1,6 @@
 import { promptAction } from '@kit.ArkUI';
 import { ApiService } from '../../service/ApiService';
 import { AuthStore } from '../../store/AuthStore';
-import { HttpError } from '../../service/HttpUtil';
 import {
   ProjectRouteParams,
   ProjectView,
@@ -11,6 +10,9 @@ import {
 } from '../../model/Types';
 import { COLOR } from '../../common/Theme';
 import { parseScoreInput } from '../../common/Format';
+import { LoadGuard, errText, isUnauthorized } from '../../common/PageLoad';
+import { PageHeader } from '../../components/PageHeader';
+import { ListStateView } from '../../components/ListStateView';
 
 /**
  * 教师内部评测（IMPORTED / IN_REVIEW 项目）。
@@ -29,6 +31,8 @@ struct TeacherReviewPage {
   @State submitting: boolean = false;
   @State error: string = '';
 
+  private guard: LoadGuard = new LoadGuard();
+
   aboutToAppear(): void {
     const params = this.getUIContext().getRouter().getParams() as ProjectRouteParams;
     this.projectId = params?.projectId ?? 0;
@@ -45,11 +49,15 @@ struct TeacherReviewPage {
       this.error = '项目参数缺失';
       return;
     }
+    const seq: number = this.guard.begin();
     this.loading = true;
     this.error = '';
     try {
       const list: ProjectView[] = await ApiService.listProjects();
       const found = list.find((p: ProjectView): boolean => p.id === this.projectId) ?? null;
+      if (this.guard.isStale(seq)) {
+        return;
+      }
       if (!found) {
         this.error = '项目不存在或已被删除';
         return;
@@ -58,13 +66,18 @@ struct TeacherReviewPage {
       this.inputs = found.templateItems?.map((i: TemplateItemView): string => '') ?? [];
       this.note = found.reviewNote ?? '';
     } catch (e) {
-      if (e instanceof HttpError && e.status === 401) {
+      if (this.guard.isStale(seq)) {
+        return;
+      }
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '加载失败';
+      this.error = errText(e, '加载失败');
     } finally {
-      this.loading = false;
+      if (!this.guard.isStale(seq)) {
+        this.loading = false;
+      }
     }
   }
 
@@ -98,11 +111,11 @@ struct TeacherReviewPage {
       });
       this.getUIContext().getRouter().back();
     } catch (e) {
-      if (e instanceof HttpError && e.status === 401) {
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '评测失败';
+      this.error = errText(e, '评测失败');
     } finally {
       this.submitting = false;
     }
@@ -110,38 +123,22 @@ struct TeacherReviewPage {
 
   build() {
     Column() {
-      Row() {
-        Text('← 返回')
-          .fontSize(14)
-          .fontColor(COLOR.primary)
-          .onClick(() => { this.getUIContext().getRouter().back(); })
-        Blank()
-        Text('内部评测')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(COLOR.text)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
-
-      if (this.loading) {
-        LoadingProgress()
-          .width(40)
-          .height(40)
-          .color(COLOR.primary)
-          .layoutWeight(1)
-      } else if (this.error !== '' && this.project === null) {
-        Column({ space: 12 }) {
-          Text(this.error)
-            .fontColor(COLOR.danger)
-            .textAlign(TextAlign.Center)
-          Button('重试')
-            .onClick(() => { this.load(); })
+      PageHeader({
+        pageTitle: '内部评测',
+        onGoBack: () => {
+          this.getUIContext().getRouter().back();
         }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-        .width('100%')
-      } else {
+      })
+
+      ListStateView({
+        isLoading: this.loading,
+        errorText: this.error,
+        emptyText: '项目不存在或已被删除',
+        itemCount: this.project === null ? 0 : 1,
+        onRetry: () => {
+          this.load();
+        }
+      }) {
         Scroll() {
           Column({ space: 14 }) {
             Text(this.project?.title ?? '')

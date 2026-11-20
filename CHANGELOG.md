@@ -2,6 +2,32 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.8 · 移动端代码质量优化：抽取公共加载/页头/状态组件（2026-11-20）
+
+### 背景
+移动端 7 个页面（2943 行）存在五类重复模板：`load()` 请求序号守卫 ~28 行 × 5、401 判断与错误文案归一 catch 模板 × 7、返回页头 12 行 × 5、列表四分支（加载/错误/空态/内容）~30 行 × 5。本轮抽公共组件收敛，且顺带修复 `ProjectScoresPage` 缺失的竞态守卫与下拉刷新。
+
+### 新增公共组件
+| 文件 | 内容 |
+|---|---|
+| `common/PageLoad.ets` | `LoadGuard` 请求竞态守卫（begin/isStale）、`errText()` 错误文案归一、`isUnauthorized()` 401 判定 |
+| `components/PageHeader.ets` | 子页面标准页头（返回 + 标题，`onGoBack` 回调），5 个子页面复用 |
+| `components/ListStateView.ets` | 列表四分支统一视图：首屏加载 / 错误重试 / 空态 / 内容（尾随闭包传内容，`@Prop` 驱动状态分支） |
+
+### 页面重构（7 页）
+| 页面 | 改动 |
+|---|---|
+| TeacherRankingPage / TeacherAccountsPage | 页头、四分支、守卫、catch 模板全部换公共组件 |
+| **ProjectScoresPage** | 换公共组件外**补齐竞态守卫与下拉刷新**（原实现缺失：快速操作可能旧响应覆盖、只能退出重进刷新） |
+| TeacherWorkbenchPage / ProjectListPage | 四分支与守卫换公共组件；操作 catch 模板统一 `errText`/`isUnauthorized` |
+| TeacherReviewPage | 页头换组件；加载/错误分支收敛进 `ListStateView` |
+| TeacherImportPage | 页头换组件；catch 模板统一 |
+
+### 验证
+- `devecocli check arkts` 10 文件零错误（仅既有废弃 API / may-throw 告警）；
+- `devecocli build` BUILD SUCCESSFUL；
+- 行为兼容性确认：`@BuilderParam` 尾随闭包内引用页面 `@State` 状态变化自动刷新（官方 FAQ faqs-arkui-826），四分支展示语义与原实现逐页对齐。
+
 ## v1.7 · 开发文档企业级升级：补齐架构/容量/运维体系（2026-11-19）
 
 ### 背景

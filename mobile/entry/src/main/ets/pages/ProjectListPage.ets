@@ -1,9 +1,10 @@
 import { promptAction } from '@kit.ArkUI';
 import { ApiService } from '../service/ApiService';
 import { AuthStore } from '../store/AuthStore';
-import { HttpError } from '../service/HttpUtil';
+import { LoadGuard, errText, isUnauthorized } from '../common/PageLoad';
 import { ProjectRouteParams, ProjectView } from '../model/Types';
 import { StatusTag } from '../components/StatusTag';
+import { ListStateView } from '../components/ListStateView';
 import { COLOR } from '../common/Theme';
 
 /**
@@ -19,30 +20,29 @@ struct ProjectListPage {
   @State loading: boolean = false;
   @State error: string = '';
 
-  /** 请求序号：仅最新一次响应允许落地，防止竞态覆盖 */
-  private requestSeq: number = 0;
+  private guard: LoadGuard = new LoadGuard();
 
   private async load(): Promise<void> {
-    const seq: number = ++this.requestSeq;
+    const seq: number = this.guard.begin();
     this.loading = true;
     this.error = '';
     try {
       const data: ProjectView[] = await ApiService.listProjects();
-      if (seq !== this.requestSeq) {
+      if (this.guard.isStale(seq)) {
         return;
       }
       this.projects = data;
     } catch (e) {
-      if (seq !== this.requestSeq) {
+      if (this.guard.isStale(seq)) {
         return;
       }
-      if (e instanceof HttpError && e.status === 401) {
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '加载失败';
+      this.error = errText(e, '加载失败');
     } finally {
-      if (seq === this.requestSeq) {
+      if (!this.guard.isStale(seq)) {
         this.loading = false;
       }
     }
@@ -118,46 +118,25 @@ struct ProjectListPage {
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
       Refresh({ refreshing: this.loading }) {
-        Column() {
-          if (this.loading && this.projects.length === 0) {
-            LoadingProgress()
-              .width(40)
-              .height(40)
-              .color(COLOR.primary)
-              .layoutWeight(1)
-          } else if (this.error && this.projects.length === 0) {
-            Column({ space: 12 }) {
-              Text(this.error)
-                .fontColor(COLOR.danger)
-                .textAlign(TextAlign.Center)
-              Button('重试')
-                .onClick(() => { this.load(); })
-            }
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-            .width('100%')
-          } else if (this.projects.length === 0) {
-            Column() {
-              Text('暂无已发布的测试项目')
-                .fontColor(COLOR.textLight)
-            }
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-            .width('100%')
-          } else {
-            List({ space: 12 }) {
-              ForEach(this.projects, (item: ProjectView) => {
-                ListItem() {
-                  this.ProjectCard(item)
-                }
-              }, (item: ProjectView) => item.id.toString())
-            }
-            .layoutWeight(1)
-            .padding({ left: 16, right: 16, bottom: 16 })
+        ListStateView({
+          isLoading: this.loading,
+          errorText: this.error,
+          emptyText: '暂无已发布的测试项目',
+          itemCount: this.projects.length,
+          onRetry: () => {
+            this.load();
           }
+        }) {
+          List({ space: 12 }) {
+            ForEach(this.projects, (item: ProjectView) => {
+              ListItem() {
+                this.ProjectCard(item)
+              }
+            }, (item: ProjectView) => item.id.toString())
+          }
+          .layoutWeight(1)
+          .padding({ left: 16, right: 16, bottom: 16 })
         }
-        .width('100%')
-        .layoutWeight(1)
       }
       .onRefreshing(() => { this.load(); })
       .layoutWeight(1)

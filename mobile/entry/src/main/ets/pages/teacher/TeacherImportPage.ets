@@ -1,7 +1,7 @@
 import { promptAction } from '@kit.ArkUI';
 import { ApiService } from '../../service/ApiService';
 import { AuthStore } from '../../store/AuthStore';
-import { HttpError } from '../../service/HttpUtil';
+import { errText, isUnauthorized } from '../../common/PageLoad';
 import {
   ImportProjectRequest,
   ProjectView,
@@ -11,6 +11,7 @@ import {
 } from '../../model/Types';
 import { COLOR } from '../../common/Theme';
 import { parseScoreInput } from '../../common/Format';
+import { PageHeader } from '../../components/PageHeader';
 
 /**
  * 导入 Git 项目（仅教师）。
@@ -45,11 +46,11 @@ struct TeacherImportPage {
     try {
       this.templates = await ApiService.getTemplates();
     } catch (e) {
-      if (e instanceof HttpError && e.status === 401) {
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '模板加载失败';
+      this.error = errText(e, '模板加载失败');
     } finally {
       this.loadingTpl = false;
     }
@@ -127,11 +128,11 @@ struct TeacherImportPage {
       });
       this.getUIContext().getRouter().back();
     } catch (e) {
-      if (e instanceof HttpError && e.status === 401) {
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '导入失败';
+      this.error = errText(e, '导入失败');
     } finally {
       this.importing = false;
     }
@@ -139,19 +140,12 @@ struct TeacherImportPage {
 
   build() {
     Column() {
-      Row() {
-        Text('← 返回')
-          .fontSize(14)
-          .fontColor(COLOR.primary)
-          .onClick(() => { this.getUIContext().getRouter().back(); })
-        Blank()
-        Text('导入 Git 项目')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(COLOR.text)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+      PageHeader({
+        pageTitle: '导入 Git 项目',
+        onGoBack: () => {
+          this.getUIContext().getRouter().back();
+        }
+      })
 
       Scroll() {
         Column({ space: 14 }) {

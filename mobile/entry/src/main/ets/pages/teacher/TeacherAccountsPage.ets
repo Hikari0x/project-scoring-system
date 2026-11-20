@@ -1,11 +1,13 @@
 import { promptAction } from '@kit.ArkUI';
 import { ApiService } from '../../service/ApiService';
 import { AuthStore } from '../../store/AuthStore';
-import { HttpError } from '../../service/HttpUtil';
 import { RegisterRequest, TeacherAccountView } from '../../model/Types';
 import { USERNAME_MAX, PASSWORD_MIN, PASSWORD_MAX } from '../../common/Constants';
 import { COLOR } from '../../common/Theme';
 import { fmtDateTime } from '../../common/Format';
+import { LoadGuard, errText, isUnauthorized } from '../../common/PageLoad';
+import { PageHeader } from '../../components/PageHeader';
+import { ListStateView } from '../../components/ListStateView';
 
 /**
  * 教师账号管理（仅教师）：账号列表 + 创建。
@@ -21,8 +23,7 @@ struct TeacherAccountsPage {
   @State creating: boolean = false;
   @State error: string = '';
 
-  /** 请求序号：仅最新一次响应允许落地，防止竞态覆盖 */
-  private requestSeq: number = 0;
+  private guard: LoadGuard = new LoadGuard();
 
   aboutToAppear(): void {
     this.load();
@@ -34,26 +35,26 @@ struct TeacherAccountsPage {
   }
 
   private async load(): Promise<void> {
-    const seq: number = ++this.requestSeq;
+    const seq: number = this.guard.begin();
     this.loading = true;
     this.error = '';
     try {
       const data: TeacherAccountView[] = await ApiService.listTeachers();
-      if (seq !== this.requestSeq) {
+      if (this.guard.isStale(seq)) {
         return;
       }
       this.teachers = data;
     } catch (e) {
-      if (seq !== this.requestSeq) {
+      if (this.guard.isStale(seq)) {
         return;
       }
-      if (e instanceof HttpError && e.status === 401) {
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '加载失败';
+      this.error = errText(e, '加载失败');
     } finally {
-      if (seq === this.requestSeq) {
+      if (!this.guard.isStale(seq)) {
         this.loading = false;
       }
     }
@@ -87,11 +88,11 @@ struct TeacherAccountsPage {
       this.newPwd = '';
       await this.load();
     } catch (e) {
-      if (e instanceof HttpError && e.status === 401) {
+      if (isUnauthorized(e)) {
         await this.forceLogout();
         return;
       }
-      this.error = e instanceof Error ? e.message : '创建失败';
+      this.error = errText(e, '创建失败');
     } finally {
       this.creating = false;
     }
@@ -99,87 +100,61 @@ struct TeacherAccountsPage {
 
   build() {
     Column() {
-      Row() {
-        Text('← 返回')
-          .fontSize(14)
-          .fontColor(COLOR.primary)
-          .onClick(() => { this.getUIContext().getRouter().back(); })
-        Blank()
-        Text('教师账号管理')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(COLOR.text)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
+      PageHeader({
+        pageTitle: '教师账号管理',
+        onGoBack: () => {
+          this.getUIContext().getRouter().back();
+        }
+      })
 
       Refresh({ refreshing: this.loading }) {
-        Column() {
-          if (this.loading && this.teachers.length === 0) {
-            LoadingProgress()
-              .width(40)
-              .height(40)
-              .color(COLOR.primary)
-              .layoutWeight(1)
-          } else if (this.error && this.teachers.length === 0) {
-            Column({ space: 12 }) {
-              Text(this.error)
-                .fontColor(COLOR.danger)
-                .textAlign(TextAlign.Center)
-              Button('重试')
-                .onClick(() => { this.load(); })
-            }
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-            .width('100%')
-          } else if (this.teachers.length === 0) {
-            Column() {
-              Text('暂无教师账号')
-                .fontColor(COLOR.textLight)
-            }
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-            .width('100%')
-          } else {
-            List({ space: 10 }) {
-              ForEach(this.teachers, (t: TeacherAccountView) => {
-                ListItem() {
-                  Row({ space: 10 }) {
-                    Column({ space: 2 }) {
-                      Text(t.username)
-                        .fontSize(15)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(COLOR.text)
-                      if (t.createdAt) {
-                        Text(`创建于 ${fmtDateTime(t.createdAt)}`)
-                          .fontSize(12)
-                          .fontColor(COLOR.textLight)
-                      }
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
-                    Text('教师')
-                      .fontSize(12)
-                      .fontColor(COLOR.primary)
-                      .backgroundColor(COLOR.primarySoft)
-                      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                      .borderRadius(6)
-                  }
-                  .width('100%')
-                  .padding(14)
-                  .backgroundColor(COLOR.card)
-                  .borderRadius(12)
-                }
-              }, (t: TeacherAccountView) => t.id.toString())
-            }
-            .layoutWeight(1)
-            .padding({ left: 16, right: 16, bottom: 12 })
+        ListStateView({
+          isLoading: this.loading,
+          errorText: this.error,
+          emptyText: '暂无教师账号',
+          itemCount: this.teachers.length,
+          onRetry: () => {
+            this.load();
           }
+        }) {
+          List({ space: 10 }) {
+            ForEach(this.teachers, (t: TeacherAccountView) => {
+              ListItem() {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(t.username)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(COLOR.text)
+                    if (t.createdAt) {
+                      Text(`创建于 ${fmtDateTime(t.createdAt)}`)
+                        .fontSize(12)
+                        .fontColor(COLOR.textLight)
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  Text('教师')
+                    .fontSize(12)
+                    .fontColor(COLOR.primary)
+                    .backgroundColor(COLOR.primarySoft)
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .borderRadius(6)
+                }
+                .width('100%')
+                .padding(14)
+                .backgroundColor(COLOR.card)
+                .borderRadius(12)
+              }
+            }, (t: TeacherAccountView) => t.id.toString())
+          }
+          .layoutWeight(1)
+          .padding({ left: 16, right: 16, bottom: 12 })
         }
-        .width('100%')
-        .layoutWeight(1)
       }
-      .onRefreshing(() => { this.load(); })
+      .onRefreshing(() => {
+        this.load();
+      })
       .layoutWeight(1)
 
       Column({ space: 10 }) {
