@@ -1,6 +1,6 @@
 # HANDOVER · 项目交接文档
 
-> 交接快照：**v1.13（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
+> 交接快照：**v1.14（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
 
 ## 1. 这是什么项目
 
@@ -41,17 +41,22 @@ web/Agent.md        Web 前端子项目速览（给 AI 助手/新人）
 4. **技术栈识别（唯一权威 `DockerfileGenerator`）**：package.json / pom.xml / build.gradle / Python（Django·Streamlit·Gradio·自定义入口）/ 静态子目录（dist·build·public·docs·web 含 index.html）/ 根 index.html；导入与构建共用同一份逻辑。识别失败 → `runnable=false` 导入成功（v1.12），仅**空仓库**拒绝导入。
 5. **权限**：后端 `@PreAuthorize` 是唯一权威；前端/移动端拦截只做体验。
 
-## 5. v1.13 刚做完什么（2026-11-21）
+## 5. v1.14 刚做完什么（2026-11-21）
 
-**移动端学生端补齐 + 空闲容器自动回收**——背景：移动端教师端已齐而学生端详情/打分/我的得分 3 页长期占位；沙箱端口段 18000~18100 缺空闲回收机制。
+**前端红线修复（web/client）**——背景：对照外部 Vue 工程规范体检出三项红线缺陷：全项目 0 处 loading（且初始加载误闪"暂无数据"空状态）、0 处响应式、表单仅 toast 校验；另发现两处 console error 来源（onMounted 未捕获 rejection、favicon 404）。
 
-| 模块 | 内容 |
+| 项 | 内容 |
 |---|---|
-| 移动端 | 学生端 3 页实装：`ProjectDetailPage`（评分材料分层：元信息/维度权重/README 折叠/`runnable=false` 提示 + 沙箱启停 + `Web` 组件内嵌沙箱与 `demoUrl` 演示）、`ScorePage`（维度滑块+输入双通道，`my-score` 预填，重复提交为更新，仅 SCORING 可提交）、`MinePage`（累计概览 + 各项目 F/u 实时口径）；`ApiService` 补 `getProjectReadme`/`getMyScoreOfProject`/`submitScore`/`getMyScore` 四接口；`Types.ets` 补 `demoUrl` 与 my-score 系列类型 |
-| 后端 | 空闲容器自动回收：`@Scheduled` 60s 清扫 RUNNING 项目；代理层 `touch(id)` 滑动空闲窗口（30 分钟无访问回收），单次连续运行 240 分钟硬上限回收，僵尸 RUNNING 清扫时即纠正；手动/自动回收共用 `recycleInternal`（`portOwners` 归属保护不变）；配置 `app.run.idle-*` / `max-runtime-min` / `sweep-interval-ms` |
-| 验证 | mvn 54/54（新增 RunEnvServiceRecycleTest 8 用例）；移动端 `devecocli check arkts` 无 error + `devecocli build` SUCCESS；交接清单环境走查（登录/列表/内置图书系统运行 302→200/停止回收）通过；详见 `CHANGELOG.md` v1.13 |
+| loading | 新增 `LoadingState`/`ErrorState` 组件；7 视图初始加载门控；异步操作全量 busy 防连点；`ConfirmDialog` 加 `busy` prop |
+| 表单校验 | 登录/创建教师/导入项目/编辑资料/评测/打分全部内联错误（红框 + 字段提示，输入即清除） |
+| 响应式 | ≤1024px 侧栏转抽屉（汉堡+遮罩）；宽表格 `.table-wrap` 横向滚动；弹窗/维度行窄屏适配；900px 实测无溢出 |
+| 验证 | build ✓；单测 17/17；puppeteer 浏览器冒烟 16/16 ×3（校验触发/登录流转/抽屉开合/路由守卫/console error 捕获）；详见 `CHANGELOG.md` v1.14 |
 
-> **⚠️ 会话结束快照（2026-11-21 上午）**：v1.13 全部改动**已完成但未提交**（`git status`：移动端 7 个 `.ets` + `mobile/README.md`、后端 6 个源文件 + 新增 `RunEnvServiceRecycleTest.java`、`CHANGELOG.md`/`HANDOVER.md`/两份 docs、`service/data/scoring.mv.db` 数据库文件）。运行态：**后端已重新启动**（pid 见 `/tmp/scoring-service.log`，端口 8180，Java 21 jar 直跑）；Vite（5173）与 colima 仍在跑。启动命令：`cd service && mvn spring-boot:run`（注意默认 `java` 是 17，jar 直跑须用 `/opt/homebrew/Cellar/openjdk@21/.../bin/java -jar target/project-scoring-system-service-1.0.0.jar`）。
+> 排查备注：冒烟中"遮罩点击关不掉抽屉"偶发，定位为 **headless Chromium 已知 bug（模拟 viewport 缩小后 CDP 输入静默丢失）**，与应用无关；浏览器自动化测试须每个视口独立开页（viewport 先于导航设置）。
+
+## 5.1 v1.13 上一轮（2026-11-21）
+
+**移动端学生端补齐 + 空闲容器自动回收**——移动端学生端 3 页实装（`ProjectDetailPage` 评分材料分层 + 沙箱 `Web` 内嵌、`ScorePage` 双通道打分 + my-score 预填、`MinePage` F/u 实时口径）；后端 `@Scheduled` 空闲回收（代理 `touch` 滑窗 30 分钟、240 分钟硬上限、僵尸纠正）。验证 mvn 54/54 + 移动端 build SUCCESS。
 
 ## 6. 已知边界与坑
 
@@ -60,6 +65,7 @@ web/Agent.md        Web 前端子项目速览（给 AI 助手/新人）
 - **端口转发**：colima 场景宿主 `bind` 测试看不见容器占用（已用 HTTP 探测兜底，但根因是 colima 的 VM 端口转发行为）。
 - **后端重启使 JWT 失效**（未设 `APP_JWT_SECRET`），重启后需重新登录；生产部署建议设该环境变量。
 - **WebSocket 未透传**：沙箱代理仅 HTTP(S)。
+- **headless 浏览器测试坑**：Chromium headless 在模拟 viewport 缩小后会静默丢弃 CDP 鼠标输入（放大正常、缩小 0 送达）；自动化测试须每个视口独立开新页且 viewport 先于导航设置。
 - 移动端 `ohosTest` 单测未建；`assembleHap` 出包需在 DevEco Studio 内完成（命令行受 all-in-one SDK 目录布局限制）。
 
 ## 7. 接下来可以做什么（按优先级）
@@ -67,7 +73,8 @@ web/Agent.md        Web 前端子项目速览（给 AI 助手/新人）
 1. **v1.9 多类型项目支持**（设计已写，未实现）：体验通道（SANDBOX/ARTIFACT/MEDIA/CODE/TERMINAL）+ 体验凭证（防「只看简介打分」）——`docs/01-需求文档.md` §4.5、`docs/后端/01-开发文档.md` §14。v1.13 已完成评估：P0（通道+凭证两表与提交二次校验）约一轮，`SANDBOX_OPEN` 埋点建议前端登录态方案。
 2. **沙箱代理 WebSocket 透传**（在线 IDE 类项目需要）。
 3. **移动端收尾**：`ohosTest` 单测（hypium）、README Markdown 渲染、Web 内嵌加载进度与错误兜底。
-4. **高并发演进**：`docs/后端/06-高并发演进方案.md`（K8s 进阶保留）。
+4. **前端 TS 化 / api 分域 / kebab-case 命名**（规范差异，非红线，优先级低）。
+5. **高并发演进**：`docs/后端/06-高并发演进方案.md`（K8s 进阶保留）。
 
 ## 8. 交接确认清单
 

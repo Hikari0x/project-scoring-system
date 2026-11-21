@@ -2,6 +2,20 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.14 · 前端红线修复：加载状态 / 表单内联校验 / 1024px 响应式（2026-11-21）
+
+> 背景：对照外部 Vue 工程规范文档做红线体检，`web/client` 存在三项真实红线缺陷——全项目 0 处 loading 状态（接口调用无反馈，且**初始加载中会误闪"暂无数据"空状态**）、0 处响应式适配（1024px 以下布局无保护）、表单只有 toast 校验无内联错误（另发现 `onMounted` 未捕获 rejection 会在后端未启动时打 console error）。本轮全部修复。
+
+| 项 | 内容 |
+|---|---|
+| loading | 新增 `LoadingState`（spinner+文案）与 `ErrorState`（错误+重试）组件；7 个视图初始加载门控（`store.initializing` / `listLoading`，修复空状态误闪）；全部异步按钮补 busy 防连点锁；`ConfirmDialog` 新增 `busy` prop 防重复确认 |
+| 表单校验 | 登录（账号/密码/确认密码）、创建教师、导入项目（repoUrl 必填+格式、模板必选、权重 0~100 数字且合计 100、demoUrl 格式）、编辑资料（标题必填、demoUrl 格式）、内部评测、教师/学生打分——全部内联错误（`input-error` 红框 + `field-error` 字段提示，输入即清除），toast 保留为汇总提示 |
+| 响应式 | `AppLayout` ≤1024px 侧栏转抽屉（汉堡按钮 + 遮罩，路由切换/点击遮罩自动收起）；宽表格统一 `.table-wrap` 横向滚动容器；弹窗 `max-width: calc(100vw-*)`、权重编辑单列、维度行/操作行换行等窄屏适配；900px 实测无横向溢出 |
+| console error | 视图 `onMounted` 的 `store.load()` 失败统一 try/catch → `ErrorState` + 重试（消除 unhandled rejection）；内联 SVG favicon 消除 `/favicon.ico` 404 |
+| 验证 | `npm run build` 通过；单测 17/17；puppeteer 浏览器级冒烟 **16/16 × 3 次**（空提交触发内联校验、短密码格式错误、教师/学生登录流转、1024px 抽屉开合、900px 无溢出、路由守卫重定向、全程 console error 捕获） |
+
+排查备注：冒烟中曾遇"遮罩点击关不掉抽屉"偶发，定位为 **headless Chromium 已知 bug——模拟 viewport 缩小后 CDP 鼠标输入静默丢失**（缩小后 0/6 送达、放大 5/6，裸 DOM 对照复现），与应用无关；测试脚本改为每个视口独立新页面（viewport 先于导航设置）规避。
+
 ## v1.13 · 移动端学生端补齐 + 空闲容器自动回收（2026-11-21）
 
 > 背景：移动端教师端已齐而学生端详情/打分/我的得分 3 页长期占位（`mobile/README.md` 下一轮待接入）；后端沙箱端口段 18000~18100 缺空闲回收，长期 RUNNING 会阻塞其他项目启动（`HANDOVER.md` 待办第 2 项）。本轮一并落地。
