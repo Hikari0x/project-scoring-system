@@ -2,7 +2,7 @@
 # =============================================================================
 # 项目评分系统 · 端到端冒烟测试（E2E Smoke）
 # -----------------------------------------------------------------------------
-# 前置：后端已启动（建议独立测试库 + 独立端口，见 docs/后端/04-测试与运维.md）
+# 前置：后端已启动（建议独立测试库 + 独立端口，见 docs/server/04-测试与运维.md）
 #   示例：mvn spring-boot:run -Dspring-boot.run.arguments="--server.port=8181 --spring.datasource.url=jdbc:h2:file:./data/scoring-test"
 # 用法：BASE=http://127.0.0.1:8181 bash scripts/e2e-smoke.sh
 # 依赖：curl / jq

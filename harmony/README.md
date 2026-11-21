@@ -2,14 +2,14 @@
 
 鸿蒙 ArkTS 学生评委端 + 教师轻管理端（DevEco Studio，Stage 模型，SDK 26.0.0，HarmonyOS NEXT）。
 
-> 移动端 = **学生评委端 + 教师轻管理端**：学生看项目 → 运行测试 → 维度打分 → 看成绩；教师可导入项目、内部评测、开关评分、沙箱启停、查看排名与明细、管理教师账号（v1.6 起支持）。重度管理操作仍以 Web 端为主。详细设计见《docs/移动端/01-移动端开发文档.md》。
+> 移动端 = **学生评委端 + 教师轻管理端**：学生看项目 → 运行测试 → 维度打分 → 看成绩；教师可导入项目、内部评测、开关评分、沙箱启停、查看排名与明细、管理教师账号（v1.6 起支持）。重度管理操作仍以 Web 端为主。详细设计见《docs/harmony/01-移动端开发文档.md》。
 
 ## 当前进度（v1.13）
 
 ### 已实现
 
 - 工程壳：AppScope + entry 模块、路由登记、`ohos.permission.INTERNET` 权限、备份 Ability；
-- 类型层 `model/Types.ets` / 网络层 `service/HttpUtil.ets` / 登录态 `store/AuthStore.ets` / 接口层 `service/ApiService.ets`（学生 + 教师/通用共 18 接口：登录注册/项目列表/README/my-score/提交打分/我的得分/模板/导入/评测/开关评分/运行/回收/明细/排名/账号）；
+- 类型层 `model/Types.ets` / 网络层 `server/HttpUtil.ets` / 登录态 `store/AuthStore.ets` / 接口层 `server/ApiService.ets`（学生 + 教师/通用共 18 接口：登录注册/项目列表/README/my-score/提交打分/我的得分/模板/导入/评测/开关评分/运行/回收/明细/排名/账号）；
 - 公共层（v1.8 抽取）：`common/PageLoad.ets`（LoadGuard 请求竞态守卫 + errText/isUnauthorized）、`common/Format.ets`（日期/分数工具）、`components/PageHeader.ets`（标准页头）、`components/ListStateView.ets`（列表四分支：加载/错误/空态/内容）、`components/ActionChip.ets`、`components/StatusTag.ets`；
 - 学生端（v1.13 补齐）：`LoginPage`（双身份卡片 + 登录/注册）、`ProjectListPage`（下拉刷新 + 卡片 + 我的得分入口）、`ProjectDetailPage`（评分材料分层 + README + `Web` 组件内嵌沙箱/演示链接 + 沙箱启停）、`ScorePage`（维度滑块+输入双通道打分，my-score 预填，重复提交为更新）、`MinePage`（累计概览 + 各项目 F/u 实时口径）；
 - 教师端（已实现）：`TeacherWorkbenchPage`（工作台：全状态项目卡片 + 按状态操作）、`TeacherImportPage`（导入 + 模板权重微调）、`TeacherReviewPage`（内部评测 ≥60 发布）、`TeacherRankingPage`（学生排名）、`TeacherAccountsPage`（教师账号）、`ProjectScoresPage`（评分明细，v1.8 补齐竞态守卫与下拉刷新）。
@@ -69,8 +69,8 @@ entry/src/main/ets/
 │   └── PageLoad.ets            # LoadGuard 请求竞态守卫 + errText / isUnauthorized
 ├── model/Types.ets
 ├── store/AuthStore.ets
-├── service/HttpUtil.ets
-├── service/ApiService.ets      # 学生 + 教师/通用接口封装
+├── server/HttpUtil.ets
+├── server/ApiService.ets      # 学生 + 教师/通用接口封装
 ├── components/
 │   ├── StatusTag.ets           # 状态标签（配色对齐 Web 端）
 │   ├── ActionChip.ets          # 轻量操作按钮
@@ -101,7 +101,7 @@ entry/src/main/ets/
   - **真机**：填后端电脑局域网 IP（如 `http://192.168.31.10:8180`），手机与电脑同网段；
   - **模拟器**：`127.0.0.1` 指向模拟器自身，需用宿主机可达地址；
 - 演示账号：教师 `lht/123456`；学生 `demo01` ~ `demo10`，密码均 `123456`；
-- 接口完全复用后端 REST，**不新增业务接口**（见《docs/后端/02-API文档.md》）。
+- 接口完全复用后端 REST，**不新增业务接口**（见《docs/server/02-API文档.md》）。
 
 ## 已知限制与注意事项
 

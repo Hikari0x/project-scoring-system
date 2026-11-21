@@ -2,12 +2,23 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.17 · 项目初始结构规范化：web / server / harmony（2026-11-21）
+
+> 统一工程与文档目录命名——根目录工程文件夹：前端 `web`、后端 `server`、鸿蒙移动端 `harmony`；`docs/` 下文档文件夹：`web` / `server` / `harmony`。
+
+| 项 | 内容 |
+|---|---|
+| 工程目录 | `service/` → `server/`（git mv）；前端 `web/client/` 扁平化为 `web/`（package.json / src / vite.config 直挂 web 下，与 v1.12 导入约定"`web/` 直含 package.json"对齐）；`harmony/` 沿用 v1.16 |
+| 文档目录 | `docs/前端` → `docs/web`、`docs/后端` → `docs/server`、`docs/移动端` → `docs/harmony`（内部文件名不变） |
+| 引用同步 | 全仓库 md/sh 路径引用与根 `.gitignore`（`server/data/...` 忽略规则）同步；Java 包名 `com.example.scoring.service` 与 Maven artifactId 不受影响 |
+| 验证 | `server/` mvn test **54/54**；`web/` npm run build + test:score **17/17** |
+
 ## v1.16 · 移动端工程目录更名 mobile → harmony（2026-11-21）
 
 > 移动端子工程目录 `mobile/` 更名为 `harmony/`（与应用技术栈 HarmonyOS 对齐），全仓库文档引用同步；导入项目"web/server/mobile 三端仓库结构约定"（`DockerfileGenerator` 识别口径）与历史条目中的该约定**不变**。
 
 - `git mv mobile harmony`（工程内容不变，应用显示名仍为「项目评分系统」）
-- 同步引用：`README.md` / `HANDOVER.md` / `web/Agent.md` / `docs/移动端/01-移动端开发文档.md` / `docs/前端/01-前端开发文档.md` / `harmony/README.md` / `CHANGELOG.md` 路径引用
+- 同步引用：`README.md` / `HANDOVER.md` / `web/Agent.md` / `docs/harmony/01-移动端开发文档.md` / `docs/web/01-前端开发文档.md` / `harmony/README.md` / `CHANGELOG.md` 路径引用
 - 验证：`harmony/` 下 `devecocli check arkts` 无 error + `devecocli build` SUCCESS
 
 ## v1.15 · 精简本地运行：Git 项目跳转远程仓库，仅内置项目保留沙箱（2026-11-21）
@@ -24,7 +35,7 @@
 
 ## v1.14 · 前端红线修复：加载状态 / 表单内联校验 / 1024px 响应式（2026-11-21）
 
-> 背景：对照外部 Vue 工程规范文档做红线体检，`web/client` 存在三项真实红线缺陷——全项目 0 处 loading 状态（接口调用无反馈，且**初始加载中会误闪"暂无数据"空状态**）、0 处响应式适配（1024px 以下布局无保护）、表单只有 toast 校验无内联错误（另发现 `onMounted` 未捕获 rejection 会在后端未启动时打 console error）。本轮全部修复。
+> 背景：对照外部 Vue 工程规范文档做红线体检，`web` 存在三项真实红线缺陷——全项目 0 处 loading 状态（接口调用无反馈，且**初始加载中会误闪"暂无数据"空状态**）、0 处响应式适配（1024px 以下布局无保护）、表单只有 toast 校验无内联错误（另发现 `onMounted` 未捕获 rejection 会在后端未启动时打 console error）。本轮全部修复。
 
 | 项 | 内容 |
 |---|---|
@@ -165,7 +176,7 @@
 ### 4. E2E 与文档
 
 - `e2e-reset.sh`：清理 `scoring-e2e-p*` 容器/镜像（替代原孤儿进程清理）；E2E 实例启动加 `--app.run.container-prefix` 隔离；
-- `docs/01-需求文档.md` §4.3 重写为容器方案（数据一次性/僵尸纠正/依赖环境/项目删除）；`docs/后端/01-开发文档.md` §7 重写（Dockerfile 模板表、新组件树、排障表）；`docs/后端/02-API文档.md` 新增 DELETE 接口、run/stop 描述更新；`docs/00-系统架构设计.md` ADR-003 重写 + 风险登记册更新；`docs/后端/06-高并发演进方案.md` P1-5 标记基础版落地（单机 Docker），K8s 进阶保留；`docs/03-部署与公网发布.md` 服务器 4核4G 起步 + 预装 Docker Engine；`web/Agent.md` 核心机制 #4 更新。
+- `docs/01-需求文档.md` §4.3 重写为容器方案（数据一次性/僵尸纠正/依赖环境/项目删除）；`docs/server/01-开发文档.md` §7 重写（Dockerfile 模板表、新组件树、排障表）；`docs/server/02-API文档.md` 新增 DELETE 接口、run/stop 描述更新；`docs/00-系统架构设计.md` ADR-003 重写 + 风险登记册更新；`docs/server/06-高并发演进方案.md` P1-5 标记基础版落地（单机 Docker），K8s 进阶保留；`docs/03-部署与公网发布.md` 服务器 4核4G 起步 + 预装 Docker Engine；`web/Agent.md` 核心机制 #4 更新。
 
 ### 验证
 
@@ -199,9 +210,9 @@
 | 文档 | 改动 |
 |---|---|
 | `docs/01-需求文档.md` | 版本 v1.9：§1.2 补第 5 问题、§1.4 版本范围刷新、**新增 §4.5 多类型项目支持（4 小节）**、§6.6 新增规划表（project_channels / experience_records / requires_experience 等）、§9.2.1 验收清单（规划）、§9.3 已知边界更新 |
-| `docs/后端/01-开发文档.md` | 版本 v1.9：识别映射标注规划扩展、**新增 §14 多类型项目支持后端设计**（通道/凭证/埋点方案/与既有机制关系）、变更记录 |
-| `docs/前端/01-前端开发文档.md` | 版本 v1.9：§9 移动端章节改为现状（不再是"只规划"）、§9.1 新增 v1.9 对前端的影响（规划）、变更记录 |
-| `docs/移动端/01-移动端开发文档.md` | 版本头对齐 v1.8（正文 v1.8 内容此前已同步，仅版本行滞后） |
+| `docs/server/01-开发文档.md` | 版本 v1.9：识别映射标注规划扩展、**新增 §14 多类型项目支持后端设计**（通道/凭证/埋点方案/与既有机制关系）、变更记录 |
+| `docs/web/01-前端开发文档.md` | 版本 v1.9：§9 移动端章节改为现状（不再是"只规划"）、§9.1 新增 v1.9 对前端的影响（规划）、变更记录 |
+| `docs/harmony/01-移动端开发文档.md` | 版本头对齐 v1.8（正文 v1.8 内容此前已同步，仅版本行滞后） |
 | `web/Agent.md` | **重写为工作交接文档**：对齐教师/学生角色口径、v1.8 移动端现状、核心机制（F 可见性/维度快照/沙箱坑）、红线规则、三端开发验证命令、v1.9 设计指引、文档导航 |
 | `harmony/README.md` | 教师端 6 页 + 公共组件（PageLoad/Format/PageHeader/ListStateView）对齐 v1.8；目录结构、下一轮待接入刷新 |
 | `README.md` | 文档导航补 00-架构设计 / 05-运维手册 / web/Agent.md（交接入口）三行，需求/后端文档描述带出 v1.9 设计 |
@@ -247,15 +258,15 @@
 | 文档 | 内容 |
 |---|---|
 | `docs/00-系统架构设计.md` | 现状单机架构与目标集群拓扑、容量推演（读 1000 QPS/写 100 QPS/存储 5 年模型）、5 条 ADR（H2/JWT/沙箱/维度快照/实时 F）、架构风险登记册 |
-| `docs/后端/06-高并发演进方案.md` | 9 个演进项分 P0~P2：MySQL 主从、F/排名预聚合+Redis、分页与轮询治理、网关限流、沙箱容器化、导入异步化、熔断降级、蓝绿发布、评分分区归档；每项含现状→量化瓶颈→方案→迁移步骤→回滚 |
+| `docs/server/06-高并发演进方案.md` | 9 个演进项分 P0~P2：MySQL 主从、F/排名预聚合+Redis、分页与轮询治理、网关限流、沙箱容器化、导入异步化、熔断降级、蓝绿发布、评分分区归档；每项含现状→量化瓶颈→方案→迁移步骤→回滚 |
 | `docs/05-运维手册.md` | 监控指标清单（现状/集群两档）、P1~P3 告警分级、10 条故障处置 SOP、备份恢复（RPO 24h→15min）、发布回滚检查单、JWT 密钥轮换流程、季度恢复演练制度 |
 
 ### 文档改造
 | 文档 | 改动 |
 |---|---|
-| `docs/后端/02-API文档.md` | 补 §0.4 全局错误码总表（按代码 BusinessException 实际枚举）、§0.5 分页规范、§0.6 幂等与并发控制表、§0.7 限流降级响应 |
-| `docs/后端/03-数据库设计.md` | 补 §6 索引清单（8 条，标明现状仅有主键+唯一约束）、§7 容量估算（score_items 5 年 1250 万行接近健康线）、§8 分区/分片取舍与 Flyway 化要求 |
-| `docs/后端/04-测试与运维.md` | 补 §1.4 性能压测方案：5 场景（登录/轮询/打分/排名/F 热点聚合）× 基线目标，实测值回填架构推演表 |
+| `docs/server/02-API文档.md` | 补 §0.4 全局错误码总表（按代码 BusinessException 实际枚举）、§0.5 分页规范、§0.6 幂等与并发控制表、§0.7 限流降级响应 |
+| `docs/server/03-数据库设计.md` | 补 §6 索引清单（8 条，标明现状仅有主键+唯一约束）、§7 容量估算（score_items 5 年 1250 万行接近健康线）、§8 分区/分片取舍与 Flyway 化要求 |
+| `docs/server/04-测试与运维.md` | 补 §1.4 性能压测方案：5 场景（登录/轮询/打分/排名/F 热点聚合）× 基线目标，实测值回填架构推演表 |
 
 ### 验证
 - 错误码总表逐条对照代码 `BusinessException` 枚举值，索引清单对照实际表结构与查询路径；
@@ -287,8 +298,8 @@
 | 基础改造 | 新增 `common/Format.ets`（日期/分数工具）与 `components/ActionChip.ets`；`ApiService` 新增 11 个教师/通用接口；`Index.ets` 按角色路由：教师 → 工作台，学生 → 项目列表；`LoginPage` 移除教师登录拦截提示 |
 
 ### 文档
-- `docs/后端/02-API文档.md`、`docs/后端/05-API接口文档-企业版.md`：导入接口 `title`/`description` 改"否（留空自动获取）"；
-- `docs/移动端/01-移动端开发文档.md`：版本 v1.6，页面表补 6 个教师页面，目录树/登录路由/待接入清单同步。
+- `docs/server/02-API文档.md`、`docs/server/05-API接口文档-企业版.md`：导入接口 `title`/`description` 改"否（留空自动获取）"；
+- `docs/harmony/01-移动端开发文档.md`：版本 v1.6，页面表补 6 个教师页面，目录树/登录路由/待接入清单同步。
 
 ### 验证
 - 后端 `mvn test` **30/30 全绿**（算法 17 + 集成 8 + 导入 5）；
@@ -303,7 +314,7 @@
 ### 结构
 | 内容 | 说明 |
 |---|---|
-| 内置示例项目外移 | `service/sandbox-apps/` → 仓库根目录 `sandbox-apps/`。不再嵌套在 `service` 模块内，IDEA 不会再把它识别成第二个 Maven 根，`mvn` 也不会误扫 |
+| 内置示例项目外移 | `server/sandbox-apps/` → 仓库根目录 `sandbox-apps/`。不再嵌套在 `service` 模块内，IDEA 不会再把它识别成第二个 Maven 根，`mvn` 也不会误扫 |
 | 目录解析去魔法 | `builtinWorkspace()` 原来"向上爬 5 层 + 两种命名猜测"，改为 `app.run.builtin-dir`（环境变量 `RUN_BUILTIN_DIR`）可配，缺省从工作目录向上最多 3 层找 `sandbox-apps/library-system`；找不到时给出明确提示，不再返回幽灵路径 |
 | `RunEnvService` 拆分 | 只保留启动/停止/状态落库的编排（约 200 行），拆出 `SandboxWorkspaceManager`（目录/clone/依赖/一次性库重置）、`SandboxProcessRunner`（进程、JAVA_HOME、超时、进程树回收）、`SandboxPortPool`（端口分配+健康探测） |
 | 前端算法副本 | 暂留（打分过程需要本地实时预览 S），已在文档标注为"与后端 `ScoreCalculator` 对齐的第二实现"，后续如改公式需两侧同改 |
@@ -311,7 +322,7 @@
 ### 仓库
 | 内容 | 说明 |
 |---|---|
-| `.gitignore` 重写 | 入库：全部源码、全部文档（含 `.docx`/`.pdf` 等二进制）、内嵌主库 `service/data/scoring.mv.db`；丢弃：依赖与构建产物、日志、锁/追踪文件、沙箱工作目录、IDE 与 Office 临时文件（`~$*`） |
+| `.gitignore` 重写 | 入库：全部源码、全部文档（含 `.docx`/`.pdf` 等二进制）、内嵌主库 `server/data/scoring.mv.db`；丢弃：依赖与构建产物、日志、锁/追踪文件、沙箱工作目录、IDE 与 Office 临时文件（`~$*`） |
 | `.gitattributes` | `* text=auto eol=lf`；`*.sh` 保持 LF、`*.bat`/`*.cmd` 保持 CRLF；`docx/pdf/png/jar/mv.db` 标为 binary，避免行尾与编码被改写 |
 
 ### 验证
@@ -348,7 +359,7 @@
 - 浏览器实测：教师与学生分别登录、身份错选提示、两套工作台页面均正常、控制台零报错。
 
 ### 文档
-`docs/01-需求文档.md`、`docs/后端/01-开发文档.md`、`docs/后端/02-API文档.md`、`docs/后端/03-数据库设计.md`、`docs/后端/04-测试与运维.md`、`docs/后端/05-API接口文档-企业版.md`、`docs/前端/01-前端开发文档.md`、`docs/移动端/01-移动端开发文档.md`、README 同步角色口径、登录参数与路由。
+`docs/01-需求文档.md`、`docs/server/01-开发文档.md`、`docs/server/02-API文档.md`、`docs/server/03-数据库设计.md`、`docs/server/04-测试与运维.md`、`docs/server/05-API接口文档-企业版.md`、`docs/web/01-前端开发文档.md`、`docs/harmony/01-移动端开发文档.md`、README 同步角色口径、登录参数与路由。
 
 ## v1.3 · 对齐《项目评分系统实操手册》：演示数据 + 提交后实时 F（2026-11-07）
 
@@ -366,7 +377,7 @@ Mock 演示数据缺失（页面空态无法演示）、"提交后实时显示�
 | `ProjectView.runnable` | 是否存在可运行源码；演示项目为 false，前端据此隐藏「运行测试」 |
 | 全球异常处理 | 未知路径返回 404、方法不支持返回 405（原先被兜底成 500） |
 
-### 前端（web/client）
+### 前端（web）
 | 内容 | 说明 |
 |---|---|
 | `user/Score.vue` | 提交后显示"我的加权总分 / 与当前 F 相差 / 实时 u"，F 提示按状态切换：待开启 / 提交后可看实时 F / 实时更新 / 已冻结 |
@@ -376,12 +387,12 @@ Mock 演示数据缺失（页面空态无法演示）、"提交后实时显示�
 ### 测试与验证
 - 后端：`mvn test` **24 用例全绿**（算法 17 + 集成 7，新增"提交后实时 F / 管理员与未打分用户差异 / runnable"断言）；
 - 前端：`npm run test:score` **17 全绿**，`npm run build` 通过；
-- 接口级：新增 `service/scripts/api-check.sh`（**86 断言 / 16 组**），覆盖 19 个接口 + 沙箱代理的鉴权/角色/边界/状态流转/实时 F/排名/404-405；
+- 接口级：新增 `server/scripts/api-check.sh`（**86 断言 / 16 组**），覆盖 19 个接口 + 沙箱代理的鉴权/角色/边界/状态流转/实时 F/排名/404-405；
 - E2E：`e2e-reset.sh 8181` + `e2e-smoke.sh` **61 断言全绿**（不受演示数据影响，reset 已加 `--app.seed.demo=false`）；
 - 页面级（浏览器实测）：6 个页面全部渲染正常、控制台零报错，提交打分后 F 由 — 变为实时 85.0。
 
 ### 文档
-- `docs/01-需求文档.md`、`docs/后端/01-开发文档.md`、`docs/后端/02-API文档.md`、`docs/前端/01-前端开发文档.md` 同步 F 可见性新口径与 `runnable` 字段。
+- `docs/01-需求文档.md`、`docs/server/01-开发文档.md`、`docs/server/02-API文档.md`、`docs/web/01-前端开发文档.md` 同步 F 可见性新口径与 `runnable` 字段。
 
 ## v1.2 · 用户功能实测完善 + 测试体系补强（2026-11-04）
 
@@ -400,8 +411,8 @@ Mock 演示数据缺失（页面空态无法演示）、"提交后实时显示�
 
 ### 测试体系（本轮新增）
 - 后端接口集成测试 `ApiIntegrationTest`（7 用例：角色裁剪 / F 保密 / 打分计算与校验 / 权限 403 / 重新开启 / 截止校验）——后端合计 **24 用例**（算法 17 + 集成 7）全绿；
-- E2E 冒烟脚本 `service/scripts/e2e-smoke.sh`（12 场景 **61 断言**）全绿；
-- 环境重置脚本 `service/scripts/e2e-reset.sh` 增加孤儿沙箱进程清理（PPID=1），解决 SIGKILL 后沙箱端口/H2 锁污染导致的"端口探测超时"（500 被映射为 400）；
+- E2E 冒烟脚本 `server/scripts/e2e-smoke.sh`（12 场景 **61 断言**）全绿；
+- 环境重置脚本 `server/scripts/e2e-reset.sh` 增加孤儿沙箱进程清理（PPID=1），解决 SIGKILL 后沙箱端口/H2 锁污染导致的"端口探测超时"（500 被映射为 400）；
 - 前端 17 单测 + `npm run build` 通过（未改动前端代码）。
 
 ### 文档
@@ -431,6 +442,6 @@ Mock 演示数据缺失（页面空态无法演示）、"提交后实时显示�
 
 - **三端合并统一管理**：web / service / harmony（原 mobile）合并为单一仓库 `project-scoring-system`（根目录 `git init`）；
 - 删除原三个子仓库 `.git`（历史提交已备份至 `/tmp/project-git-backup/`）；
-- 文档重构为 `docs/` 统一结构：根目录放三端共用（需求、部署），`docs/前端`、`docs/后端`、`docs/移动端` 放各自专属；
-- 新增 `docs/移动端/01-移动端开发文档.md`、`harmony/README.md`；
+- 文档重构为 `docs/` 统一结构：根目录放三端共用（需求、部署），`docs/web`、`docs/server`、`docs/harmony` 放各自专属；
+- 新增 `docs/harmony/01-移动端开发文档.md`、`harmony/README.md`；
 - 根目录 `.docx`（企业版 API 文档 / 实操手册）为本地交付物，`.gitignore` 排除不入库。

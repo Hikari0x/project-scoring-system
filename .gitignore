@@ -1,9 +1,9 @@
 # ============================================================
 # 项目评分系统 · .gitignore
 # 入库原则：
-#   1) 全部源码（web / service / sandbox-apps / mobile）入库
+#   1) 全部源码（web / server / sandbox-apps / harmony）入库
 #   2) 全部文档入库，含 *.docx / *.pdf / 图片等二进制文档
-#   3) 内嵌数据库主库 service/data/scoring.mv.db 入库（clone 即带演示数据）
+#   3) 内嵌数据库主库 server/data/scoring.mv.db 入库（clone 即带演示数据）
 #   4) 工具与项目的临时产物一律丢弃：依赖、构建产物、运行日志、
 #      沙箱工作目录、IDE / 系统缓存、编辑器与 Word 临时文件
 # ============================================================
@@ -33,11 +33,11 @@ coverage/
 local.properties
 
 # ---------- 运行产物（沙箱工作目录、日志、锁与追踪文件） ----------
-# 主库 service/data/scoring.mv.db 有意保留入库，故不对 data/ 整体忽略
-service/data/projects/
-service/data/projects-e2e/
-service/data/*.log
-service/data/scoring-e2e.mv.db
+# 主库 server/data/scoring.mv.db 有意保留入库，故不对 data/ 整体忽略
+server/data/projects/
+server/data/projects-e2e/
+server/data/*.log
+server/data/scoring-e2e.mv.db
 *.lock.db
 *.trace.db
 sandbox-apps/library-system/data/

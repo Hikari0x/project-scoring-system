@@ -7,7 +7,7 @@
 ```
 project-scoring-system/
 ├── web/            # 前端（Vue 3 + Vite，端口 5173）
-├── service/        # 后端（Spring Boot + H2，端口 8180）
+├── server/        # 后端（Spring Boot + H2，端口 8180）
 ├── sandbox-apps/   # 内置示例项目源码（独立 Maven 工程，被沙箱启动，不参与后端构建）
 ├── harmony/         # 移动端（鸿蒙 ArkTS，规划中，最后开发）
 └── docs/           # 文档（三端统一管理）
@@ -23,20 +23,20 @@ project-scoring-system/
 | [docs/03-部署与公网发布.md](docs/03-部署与公网发布.md) | 成品发布规划：轻量云 + 端口转发 + Nginx 反代三端 + 成本与风险 |
 | [docs/05-运维手册.md](docs/05-运维手册.md) | 监控指标、告警分级、故障处置 SOP、备份恢复、发布回滚、JWT 轮换 |
 | [web/Agent.md](web/Agent.md) | **工作交接文档**（新会话/新成员第一入口）：三端结构、核心机制、红线规则、常用命令 |
-| [docs/前端/01-前端开发文档.md](docs/前端/01-前端开发文档.md) | 前端设计思路：路由守卫、状态管理、页面设计、关键交互、构建测试、演示脚本 |
-| [docs/前端/02-测试与构建.md](docs/前端/02-测试与构建.md) | 前端测试（17 单测）、构建、Vite 代理、排障速查 |
-| [docs/后端/01-开发文档.md](docs/后端/01-开发文档.md) | 后端设计思路：架构分层、领域模型与状态机、认证权限、评分算法、沙箱方案、DDL、运行测试、多类型项目支持后端设计（§14） |
-| [docs/后端/02-API文档.md](docs/后端/02-API文档.md) | **全部 19 个接口详细参数**：路径/权限/请求体/响应/错误码/校验 |
-| [docs/后端/03-数据库设计.md](docs/后端/03-数据库设计.md) | 7 张表字段字典、关系、种子数据 |
-| [docs/后端/04-测试与运维.md](docs/后端/04-测试与运维.md) | 后端测试、E2E 冒烟、启动运维、已知坑 |
-| [docs/后端/05-API接口文档-企业版.md](docs/后端/05-API接口文档-企业版.md) | 企业版 API 文档（封面/版本历史/接口码表/加解密规范；Word 版见根目录 docx） |
-| [docs/后端/06-高并发演进方案.md](docs/后端/06-高并发演进方案.md) | 9 个演进项分 P0~P2：MySQL 主从、预聚合、分页治理、沙箱容器化、蓝绿发布等 |
-| [docs/移动端/01-移动端开发文档.md](docs/移动端/01-移动端开发文档.md) | 移动端：工程、页面（学生端 + 教师端）、公共组件、联调 |
+| [docs/web/01-前端开发文档.md](docs/web/01-前端开发文档.md) | 前端设计思路：路由守卫、状态管理、页面设计、关键交互、构建测试、演示脚本 |
+| [docs/web/02-测试与构建.md](docs/web/02-测试与构建.md) | 前端测试（17 单测）、构建、Vite 代理、排障速查 |
+| [docs/server/01-开发文档.md](docs/server/01-开发文档.md) | 后端设计思路：架构分层、领域模型与状态机、认证权限、评分算法、沙箱方案、DDL、运行测试、多类型项目支持后端设计（§14） |
+| [docs/server/02-API文档.md](docs/server/02-API文档.md) | **全部 19 个接口详细参数**：路径/权限/请求体/响应/错误码/校验 |
+| [docs/server/03-数据库设计.md](docs/server/03-数据库设计.md) | 7 张表字段字典、关系、种子数据 |
+| [docs/server/04-测试与运维.md](docs/server/04-测试与运维.md) | 后端测试、E2E 冒烟、启动运维、已知坑 |
+| [docs/server/05-API接口文档-企业版.md](docs/server/05-API接口文档-企业版.md) | 企业版 API 文档（封面/版本历史/接口码表/加解密规范；Word 版见根目录 docx） |
+| [docs/server/06-高并发演进方案.md](docs/server/06-高并发演进方案.md) | 9 个演进项分 P0~P2：MySQL 主从、预聚合、分页治理、沙箱容器化、蓝绿发布等 |
+| [docs/harmony/01-移动端开发文档.md](docs/harmony/01-移动端开发文档.md) | 移动端：工程、页面（学生端 + 教师端）、公共组件、联调 |
 | [CHANGELOG.md](CHANGELOG.md) | 全项目变更记录 |
 
 > **入库口径**（规则见 `.gitignore` 与 `.gitattributes`）：
-> - **入库**：全部源码；全部文档，含根目录两份 `.docx` 与 `docs/` 下所有文档；内嵌主库 `service/data/scoring.mv.db`（clone 即带演示数据）。
-> - **丢弃**：依赖与构建产物（`node_modules/`、`dist/`、`target/`、`.hvigor/`）、运行日志、锁/追踪文件、沙箱工作目录（`service/data/projects*`、`sandbox-apps/library-system/data/`）、IDE 与 Office 临时文件（`.idea/`、`.DS_Store`、`~$*`）。
+> - **入库**：全部源码；全部文档，含根目录两份 `.docx` 与 `docs/` 下所有文档；内嵌主库 `server/data/scoring.mv.db`（clone 即带演示数据）。
+> - **丢弃**：依赖与构建产物（`node_modules/`、`dist/`、`target/`、`.hvigor/`）、运行日志、锁/追踪文件、沙箱工作目录（`server/data/projects*`、`sandbox-apps/library-system/data/`）、IDE 与 Office 临时文件（`.idea/`、`.DS_Store`、`~$*`）。
 > - `scoring.mv.db` 每次运行都会变化（二进制 diff，约 80 KB），属预期；要"零数据"启动就删掉它再重启，会自动重建 + 写入种子数据。
 
 ## 快速开始
@@ -44,14 +44,14 @@ project-scoring-system/
 ### 后端（:8180）
 
 ```bash
-cd service
+cd server
 mvn spring-boot:run          # 或 IDEA 运行 ScoringApplication
 ```
 
 ### 前端（:5173）
 
 ```bash
-cd web/client
+cd web
 npm install
 npm run dev                  # /api 代理到 http://localhost:8180
 ```
