@@ -1,4 +1,4 @@
-# 移动端（mobile）
+# 移动端（harmony）
 
 鸿蒙 ArkTS 学生评委端 + 教师轻管理端（DevEco Studio，Stage 模型，SDK 26.0.0，HarmonyOS NEXT）。
 
@@ -88,7 +88,7 @@ entry/src/main/ets/
 
 ## 在 DevEco Studio 中打开
 
-1. DevEco Studio → **Open** → 选择本目录 `mobile/`（仓库根下的 `mobile`）；
+1. DevEco Studio → **Open** → 选择本目录 `harmony/`（仓库根下的 `harmony`）；
 2. 等待 Sync（oh-package 依赖下载）；首次打开若提示 SDK / 签名，按向导配置；
 3. **本地预览**：先在左侧双击打开一个 `.ets` 页面（如 `entry/src/main/ets/pages/LoginPage.ets`），再点编辑器预览按钮；预览器不支持 Markdown 等非模块文件，打开 `README.md` 时预览会前置检查失败；
 4. **运行到设备**：顶部设备下拉选择已启动的模拟器/真机后，点绿色运行按钮（本地预览不需要选设备）。

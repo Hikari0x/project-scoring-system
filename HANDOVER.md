@@ -1,10 +1,10 @@
 # HANDOVER · 项目交接文档
 
-> 交接快照：**v1.15（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
+> 交接快照：**v1.16（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
 
 ## 1. 这是什么项目
 
-**高校课程项目评审平台**（三端）：Web 学生端 + Spring Boot 后端 + 鸿蒙移动端（`mobile/`，学生评委端 + 教师轻管理端，v1.13 学生端 5 页与教师端 6 页均已实现）。
+**高校课程项目评审平台**（三端）：Web 学生端 + Spring Boot 后端 + 鸿蒙移动端（`harmony/`，学生评委端 + 教师轻管理端，v1.13 学生端 5 页与教师端 6 页均已实现）。
 
 - 教师从 Git 仓库导入真实项目 → 内部评测（≥60 分才可发布）→ 发布评分；
 - 学生在线运行项目（Docker 沙箱）→ 按维度打分 → 系统计算最终成绩 F（全员加权平均）与每位评委准确度 u（`max(0, 100−|S−F|)`），双向评分；
@@ -15,7 +15,7 @@
 ```
 service/            Spring Boot 3 后端（Java 21，H2 文件库，Maven）
 web/client/         Vue 3 + Vite 前端（教师端 + 学生端同构，路由按角色裁剪）
-mobile/             鸿蒙 ArkTS 移动端（学生评委端 + 教师轻管理端，见 mobile/README.md）
+harmony/             鸿蒙 ArkTS 移动端（学生评委端 + 教师轻管理端，见 harmony/README.md）
 sandbox-apps/       内置示例项目 library-system（独立 Maven 工程，被沙箱启动，不参与主构建）
 docs/               权威文档：00-架构 / 01-需求 / 03-部署 / 05-运维 / 后端(01-开发 02-API 06-高并发) / 前端 / 移动端
 CHANGELOG.md        版本变更记录（倒序，每轮迭代一节）
@@ -41,7 +41,11 @@ web/Agent.md        Web 前端子项目速览（给 AI 助手/新人）
 4. **技术栈识别（唯一权威 `DockerfileGenerator`）**：package.json / pom.xml / build.gradle / Python（Django·Streamlit·Gradio·自定义入口）/ 静态子目录（dist·build·public·docs·web 含 index.html）/ 根 index.html；导入与构建共用同一份逻辑。识别失败 → `runnable=false` 导入成功（v1.12），仅**空仓库**拒绝导入。
 5. **权限**：后端 `@PreAuthorize` 是唯一权威；前端/移动端拦截只做体验。
 
-## 5. v1.15 刚做完什么（2026-11-21）
+## 5. v1.16 刚做完什么（2026-11-21）
+
+**移动端工程目录更名 `mobile/` → `harmony/`**——与应用技术栈对齐；全仓库文档引用同步；导入项目"web/server/mobile 三端仓库约定"识别口径不变。验证：harmony/ 下 check 无 error + build SUCCESS。详见 `CHANGELOG.md` v1.16。
+
+## 5.1 v1.15 上一轮（2026-11-21）
 
 **精简本地运行**——本地只管评分，Git 项目在线运行交给远程仓库（cnb 自带 Linux 容器在线 Web 服务）：
 
@@ -91,7 +95,7 @@ web/Agent.md        Web 前端子项目速览（给 AI 助手/新人）
 
 - [ ] `cd service && mvn test` → 54/54 绿
 - [ ] `cd web/client && npm run build` → 通过
-- [ ] `cd mobile && devecocli build`（或 DevEco Studio 内出包 `assembleHap`）→ 通过
+- [ ] `cd harmony && devecocli build`（或 DevEco Studio 内出包 `assembleHap`）→ 通过
 - [ ] `colima start` + 起后端 + 起前端 → lht 登录 → 内置图书系统「运行测试」可跑通
 - [ ] 导入一个不可运行仓库（如鸿蒙项目）→ runnable=false、README/演示链接正常展示
 - [ ] 阅读顺序建议：`README.md` → `docs/00-系统架构设计.md` → `docs/后端/01-开发文档.md` → `CHANGELOG.md`（近三版）

@@ -9,7 +9,7 @@ project-scoring-system/
 ├── web/            # 前端（Vue 3 + Vite，端口 5173）
 ├── service/        # 后端（Spring Boot + H2，端口 8180）
 ├── sandbox-apps/   # 内置示例项目源码（独立 Maven 工程，被沙箱启动，不参与后端构建）
-├── mobile/         # 移动端（鸿蒙 ArkTS，规划中，最后开发）
+├── harmony/         # 移动端（鸿蒙 ArkTS，规划中，最后开发）
 └── docs/           # 文档（三端统一管理）
 ```
 

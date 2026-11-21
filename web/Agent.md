@@ -15,7 +15,7 @@
 project-scoring-system/
 ├── web/client/     # 前端：Vue 3 + Vite 5 + Pinia + Vue Router 4，端口 5173
 ├── service/        # 后端：Spring Boot 3.5 + Java 21 + JPA + H2 + JWT，端口 8180
-├── mobile/         # 移动端：鸿蒙 ArkTS + ArkUI（Stage 模型，HarmonyOS NEXT）
+├── harmony/         # 移动端：鸿蒙 ArkTS + ArkUI（Stage 模型，HarmonyOS NEXT）
 ├── sandbox-apps/   # 内置示例项目（独立 Maven 工程，被沙箱启动，不参与后端构建）
 └── docs/           # 文档（三端统一管理，见下方文档导航）
 ```
@@ -70,7 +70,7 @@ project-scoring-system/
 |---|---|---|
 | 后端 | `cd service && mvn spring-boot:run`（:8180，**注意在 service/ 目录执行，`spring-boot:run` 是冒号**） | `mvn test`（30 用例） |
 | Web | `cd web/client && npm run dev`（:5173，/api 代理 8180） | `npm run test:score`（17 用例）、`npm run build` |
-| 移动端 | DevEco Studio 打开 `mobile/`；`devecocli run --skip-build` | `devecocli check arkts`、`devecocli build` |
+| 移动端 | DevEco Studio 打开 `harmony/`；`devecocli run --skip-build` | `devecocli check arkts`、`devecocli build` |
 | E2E | — | `service/scripts/e2e-smoke.sh`（配 `e2e-reset.sh`，独立端口/库/容器前缀，**不动开发实例**） |
 
 常见坑：后端 8180 未启动 → Vite 代理报 `ECONNREFUSED`；H2 锁库 → 只保留一个后端进程；容器启动失败看 `data/projects/{id}/run.log`；运行测试报 503 → Docker 未启动（macOS `colima start`）。
@@ -85,7 +85,7 @@ project-scoring-system/
 | `docs/前端/` | 前端设计思路、测试与构建 |
 | `docs/后端/` | 开发文档、API 文档（19 接口）、数据库设计、测试运维、高并发演进 |
 | `docs/移动端/01-移动端开发文档.md` | 移动端工程/页面/联调（学生端 + 教师端） |
-| `mobile/README.md` | 移动端工程速览（DevEco 打开方式、联调地址） |
+| `harmony/README.md` | 移动端工程速览（DevEco 打开方式、联调地址） |
 | `CHANGELOG.md` | 全项目变更记录（v1.0~v1.8，倒序） |
 
 ## 开发流程约定

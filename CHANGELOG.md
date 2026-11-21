@@ -2,6 +2,14 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.16 · 移动端工程目录更名 mobile → harmony（2026-11-21）
+
+> 移动端子工程目录 `mobile/` 更名为 `harmony/`（与应用技术栈 HarmonyOS 对齐），全仓库文档引用同步；导入项目"web/server/mobile 三端仓库结构约定"（`DockerfileGenerator` 识别口径）与历史条目中的该约定**不变**。
+
+- `git mv mobile harmony`（工程内容不变，应用显示名仍为「项目评分系统」）
+- 同步引用：`README.md` / `HANDOVER.md` / `web/Agent.md` / `docs/移动端/01-移动端开发文档.md` / `docs/前端/01-前端开发文档.md` / `harmony/README.md` / `CHANGELOG.md` 路径引用
+- 验证：`harmony/` 下 `devecocli check arkts` 无 error + `devecocli build` SUCCESS
+
 ## v1.15 · 精简本地运行：Git 项目跳转远程仓库，仅内置项目保留沙箱（2026-11-21）
 
 > 背景：cnb.cool 远程仓库自带 Linux 容器在线 Web 服务（在线浏览/云原生运行），本地再为每个 Git 项目构建 Linux 容器与 Web IDE 属重复建设。本轮收缩本地职责——**本地只管评分**，在线运行交给远程仓库；内置项目只保留图书系统一个。
@@ -30,9 +38,9 @@
 
 ## v1.13 · 移动端学生端补齐 + 空闲容器自动回收（2026-11-21）
 
-> 背景：移动端教师端已齐而学生端详情/打分/我的得分 3 页长期占位（`mobile/README.md` 下一轮待接入）；后端沙箱端口段 18000~18100 缺空闲回收，长期 RUNNING 会阻塞其他项目启动（`HANDOVER.md` 待办第 2 项）。本轮一并落地。
+> 背景：移动端教师端已齐而学生端详情/打分/我的得分 3 页长期占位（`harmony/README.md` 下一轮待接入）；后端沙箱端口段 18000~18100 缺空闲回收，长期 RUNNING 会阻塞其他项目启动（`HANDOVER.md` 待办第 2 项）。本轮一并落地。
 
-### 1. 移动端（mobile）：学生端 3 页实装
+### 1. 移动端（harmony）：学生端 3 页实装
 
 | 页面 | 内容 |
 |---|---|
@@ -195,7 +203,7 @@
 | `docs/前端/01-前端开发文档.md` | 版本 v1.9：§9 移动端章节改为现状（不再是"只规划"）、§9.1 新增 v1.9 对前端的影响（规划）、变更记录 |
 | `docs/移动端/01-移动端开发文档.md` | 版本头对齐 v1.8（正文 v1.8 内容此前已同步，仅版本行滞后） |
 | `web/Agent.md` | **重写为工作交接文档**：对齐教师/学生角色口径、v1.8 移动端现状、核心机制（F 可见性/维度快照/沙箱坑）、红线规则、三端开发验证命令、v1.9 设计指引、文档导航 |
-| `mobile/README.md` | 教师端 6 页 + 公共组件（PageLoad/Format/PageHeader/ListStateView）对齐 v1.8；目录结构、下一轮待接入刷新 |
+| `harmony/README.md` | 教师端 6 页 + 公共组件（PageLoad/Format/PageHeader/ListStateView）对齐 v1.8；目录结构、下一轮待接入刷新 |
 | `README.md` | 文档导航补 00-架构设计 / 05-运维手册 / web/Agent.md（交接入口）三行，需求/后端文档描述带出 v1.9 设计 |
 | **删除** `docs/02-任务规格与详细提示词.md` | v1.0 历史任务规格（提示词与回归记录），内容已被 CHANGELOG v1.2、后端/04-测试与运维.md 覆盖，保留误导新会话 |
 
@@ -267,7 +275,7 @@
 ### 前端（web）：导入弹窗选填提示
 - `teacher/Projects.vue` 导入弹窗标题/描述标注"（选填）"+ 占位提示"留空自动获取仓库名与 README 简介"；`doImport` 校验只保留 `repoUrl` + `templateId` 必填。
 
-### 移动端（mobile）：教师端工作台
+### 移动端（harmony）：教师端工作台
 | 内容 | 说明 |
 |---|---|
 | 教师工作台 `TeacherWorkbenchPage` | 全状态项目卡片（状态 / F / 评测分 / 沙箱）+ 按状态操作（内部评测 / 开启评分 / 关闭评分 / 运行 / 回收 / 评分明细）；开启评分弹层支持不限时与限时 1~720 小时；下拉刷新 + 请求序号守卫 + 401 自动登出 |
@@ -421,8 +429,8 @@ Mock 演示数据缺失（页面空态无法演示）、"提交后实时显示�
 
 ## v1.0 · 仓库统一（2026-11-03）
 
-- **三端合并统一管理**：web / service / mobile 合并为单一仓库 `project-scoring-system`（根目录 `git init`）；
+- **三端合并统一管理**：web / service / harmony（原 mobile）合并为单一仓库 `project-scoring-system`（根目录 `git init`）；
 - 删除原三个子仓库 `.git`（历史提交已备份至 `/tmp/project-git-backup/`）；
 - 文档重构为 `docs/` 统一结构：根目录放三端共用（需求、部署），`docs/前端`、`docs/后端`、`docs/移动端` 放各自专属；
-- 新增 `docs/移动端/01-移动端开发文档.md`、`mobile/README.md`；
+- 新增 `docs/移动端/01-移动端开发文档.md`、`harmony/README.md`；
 - 根目录 `.docx`（企业版 API 文档 / 实操手册）为本地交付物，`.gitignore` 排除不入库。
