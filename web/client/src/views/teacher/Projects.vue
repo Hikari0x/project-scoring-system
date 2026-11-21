@@ -8,7 +8,9 @@
     </div>
 
     <div class="card">
-      <table class="table">
+      <template v-if="store.loaded">
+        <div class="table-wrap">
+          <table class="table">
         <thead>
           <tr>
             <th>项目名</th>
@@ -71,14 +73,15 @@
                 <button
                   v-if="canRun(p)"
                   class="btn btn-ghost"
-                  :disabled="p.runStatus === 'STARTING'"
+                  :disabled="p.runStatus === 'STARTING' || runBusy[p.id]"
                   @click="onRun(p)"
-                >{{ p.runStatus === 'STARTING' ? '启动中…' : '运行测试' }}</button>
+                >{{ runBusy[p.id] || p.runStatus === 'STARTING' ? '启动中…' : '运行测试' }}</button>
                 <button
                   v-if="p.runStatus === 'RUNNING' || p.runStatus === 'STARTING'"
                   class="btn btn-ghost"
+                  :disabled="stopBusy[p.id]"
                   @click="onStop(p)"
-                >回收环境</button>
+                >{{ stopBusy[p.id] ? '回收中…' : '回收环境' }}</button>
                 <!-- 删除项目（内置演示项目不可删） -->
                 <button
                   v-if="!p.builtin"
@@ -106,12 +109,14 @@
                         v-model.number="scoreForm[p.id][item.id]"
                         type="number"
                         class="input dim-input"
+                        :class="{ 'input-error': scoreAttempted[p.id] && invalidScore(scoreForm[p.id][item.id]) }"
                         min="0"
                         max="100"
                         placeholder="0~100"
-                        @input="clampInput(scoreForm[p.id], item.id)"
+                        @input="scoreAttempted[p.id] = false; clampInput(scoreForm[p.id], item.id)"
                       />
                     </div>
+                    <div v-if="scoreAttempted[p.id]" class="field-error">每个维度都需在 0~100 之间打分</div>
                     <div class="score-actions">
                       <span v-if="store.myScoreOf(p.id) != null" class="text-muted">
                         已打分：{{ store.myScoreOf(p.id).toFixed(1) }} 分（提交可更新）
@@ -128,8 +133,12 @@
             </tr>
           </template>
         </tbody>
-      </table>
-      <EmptyState v-if="!store.projects.length" text="暂无项目" />
+        </table>
+        </div>
+        <EmptyState v-if="!store.projects.length" text="暂无项目" />
+      </template>
+      <ErrorState v-else-if="loadError" :text="loadError" @retry="reload" />
+      <LoadingState v-else text="正在加载项目列表…" />
     </div>
 
     <!-- 添加 Git 项目弹窗 -->
@@ -138,7 +147,14 @@
         <div class="modal-title">添加 Git 项目（仅教师）</div>
         <div class="field">
           <label>Git 仓库地址 *</label>
-          <input v-model.trim="importForm.repoUrl" class="input" placeholder="https://github.com/xxx/yyy.git 或 git@… 或本地路径" />
+          <input
+            v-model.trim="importForm.repoUrl"
+            class="input"
+            :class="{ 'input-error': importErrors.repoUrl }"
+            placeholder="https://github.com/xxx/yyy.git 或 git@… 或本地路径"
+            @input="importErrors.repoUrl = ''"
+          />
+          <div v-if="importErrors.repoUrl" class="field-error">{{ importErrors.repoUrl }}</div>
         </div>
         <div class="field">
           <label>项目标题（选填）</label>
@@ -150,27 +166,49 @@
         </div>
         <div class="field">
           <label>演示材料链接（选填）</label>
-          <input v-model.trim="importForm.demoUrl" class="input" placeholder="https:// 演示视频/截图页/发布页；移动端、桌面等不可运行项目的核心评分证据" />
+          <input
+            v-model.trim="importForm.demoUrl"
+            class="input"
+            :class="{ 'input-error': importErrors.demoUrl }"
+            placeholder="https:// 演示视频/截图页/发布页；移动端、桌面等不可运行项目的核心评分证据"
+            @input="importErrors.demoUrl = ''"
+          />
+          <div v-if="importErrors.demoUrl" class="field-error">{{ importErrors.demoUrl }}</div>
         </div>
         <div class="field">
           <label>评分模板 *</label>
-          <select v-model.number="importForm.templateId" class="input" @change="onTemplateChange">
+          <select
+            v-model.number="importForm.templateId"
+            class="input"
+            :class="{ 'input-error': importErrors.templateId }"
+            @change="onTemplateChange"
+          >
             <option :value="null" disabled>请选择模板</option>
             <option v-for="t in store.templates" :key="t.id" :value="t.id">
               {{ t.name }}（{{ t.items.map((i) => `${i.dimensionName} ${i.weight}%`).join('、') }}）
             </option>
           </select>
+          <div v-if="importErrors.templateId" class="field-error">{{ importErrors.templateId }}</div>
         </div>
         <div class="field" v-if="selectedTemplate">
           <label>维度权重（默认用模板权重；可微调，合计必须 100%）</label>
           <div class="weight-grid">
             <div v-for="item in selectedTemplate.items" :key="item.id" class="weight-row">
               <span class="weight-name">{{ item.dimensionName }}</span>
-              <input v-model.number="weightForm[item.id]" type="number" class="input weight-input" min="0" max="100" />
+              <input
+                v-model.number="weightForm[item.id]"
+                type="number"
+                class="input weight-input"
+                :class="{ 'input-error': importErrors.weights }"
+                min="0"
+                max="100"
+                @input="importErrors.weights = ''"
+              />
               <span class="text-muted">%</span>
             </div>
           </div>
-          <div class="text-muted weight-sum">权重合计：{{ weightSum }}%</div>
+          <div v-if="importErrors.weights" class="field-error">{{ importErrors.weights }}</div>
+          <div v-else class="text-muted weight-sum">权重合计：{{ weightSum }}%</div>
         </div>
         <div class="modal-actions">
           <button class="btn btn-ghost" @click="showImport = false">取消</button>
@@ -187,7 +225,13 @@
         <div class="modal-title">编辑项目资料：{{ editing.title }}</div>
         <div class="field">
           <label>项目标题</label>
-          <input v-model.trim="editForm.title" class="input" />
+          <input
+            v-model.trim="editForm.title"
+            class="input"
+            :class="{ 'input-error': editErrors.title }"
+            @input="editErrors.title = ''"
+          />
+          <div v-if="editErrors.title" class="field-error">{{ editErrors.title }}</div>
         </div>
         <div class="field">
           <label>项目描述</label>
@@ -195,7 +239,14 @@
         </div>
         <div class="field">
           <label>演示材料链接（视频/截图页/发布页；传空可清除）</label>
-          <input v-model.trim="editForm.demoUrl" class="input" placeholder="https://…" />
+          <input
+            v-model.trim="editForm.demoUrl"
+            class="input"
+            :class="{ 'input-error': editErrors.demoUrl }"
+            placeholder="https://…"
+            @input="editErrors.demoUrl = ''"
+          />
+          <div v-if="editErrors.demoUrl" class="field-error">{{ editErrors.demoUrl }}</div>
         </div>
         <div class="modal-actions">
           <button class="btn btn-ghost" @click="editing = null">取消</button>
@@ -219,12 +270,14 @@
             v-model.number="reviewForm[item.id]"
             type="number"
             class="input score-input"
+            :class="{ 'input-error': reviewAttempted && invalidScore(reviewForm[item.id]) }"
             min="0"
             max="100"
             placeholder="0~100"
-            @input="clampInput(reviewForm, item.id)"
+            @input="reviewAttempted = false; clampInput(reviewForm, item.id)"
           />
         </div>
+        <div v-if="reviewAttempted" class="field-error">每个维度都需在 0~100 之间打分</div>
         <div class="field" style="margin-top:12px">
           <label>评测意见（驳回时建议填写）</label>
           <textarea v-model.trim="reviewNote" class="input" rows="2" placeholder="选填"></textarea>
@@ -282,6 +335,7 @@
       title="回收沙箱环境"
       :content="`确定回收「${stopping.title}」的沙箱环境吗？运行进程将被结束；内置项目的一次性数据库会重置。`"
       ok-text="确认回收"
+      :busy="stopBusy[stopping.id]"
       @confirm="doStop"
       @cancel="stopping = null"
     />
@@ -292,6 +346,7 @@
       title="关闭评分"
       :content="`确定关闭「${closing.title}」的评分吗？关闭后 F 将冻结并公布，同时计算每位评委的准确度，且不可再打分。`"
       ok-text="确认关闭"
+      :busy="closeBusy"
       @confirm="doClose"
       @cancel="closing = null"
     />
@@ -302,6 +357,7 @@
       title="删除项目"
       :content="`确定删除「${deleting.title}」吗？将同时清理：运行容器与镜像、本地源码（data/projects/${deleting.id}）、${deleting.n} 条评分记录及全部关联数据，操作不可恢复。`"
       ok-text="确认删除"
+      :busy="deleteBusy"
       @confirm="doDelete"
       @cancel="deleting = null"
     />
@@ -313,6 +369,8 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppLayout from '../../components/AppLayout.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import LoadingState from '../../components/LoadingState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import { useDataStore } from '../../store/data.js'
 import { toast } from '../../utils/toast.js'
@@ -330,12 +388,15 @@ const showImport = ref(false)
 const importing = ref(false)
 const importForm = reactive({ repoUrl: '', title: '', description: '', demoUrl: '', templateId: null })
 const weightForm = reactive({}) // templateItemId -> weight
+// 导入弹窗内联错误：提交时填充，输入时清除
+const importErrors = reactive({ repoUrl: '', templateId: '', demoUrl: '', weights: '' })
 
 const reviewing = ref(null) // Project
 const reviewForm = reactive({}) // projectTemplateItemId -> value
 // 提交中标志：按钮禁用与文案跟随它；reviewing 是弹窗打开标志（持有 Project 对象，恒 truthy），
 // 此前误用 reviewing 做禁用条件导致"提交评测"按钮永远点不了
 const reviewSubmitting = ref(false)
+const reviewAttempted = ref(false) // 提交过一次后对非法输入标红
 const reviewNote = ref('')
 
 const stopping = ref(null) // {id, title}
@@ -345,9 +406,19 @@ const scorePanelOpen = reactive({})
 const scoreForm = reactive({}) // {projectId: {projectTemplateItemId: value}}
 const scoreLoading = reactive({})
 const scoreSubmitting = reactive({})
+const scoreAttempted = reactive({}) // 提交过一次后对非法输入标红
+
+// 沙箱启停/删除/关闭评分 防连点
+const runBusy = reactive({})
+const stopBusy = reactive({})
+const deleteBusy = ref(false)
+const closeBusy = ref(false)
+
+// v-model.number 输入非法内容会得到 ''：统一用 typeof 收紧判断
+const invalidScore = (v) => typeof v !== 'number' || Number.isNaN(v) || v < 0 || v > 100
 
 onMounted(async () => {
-  if (!store.loaded) await store.load()
+  await reload()
   // 与学生端实时同步：每 10s 轮询项目状态（教师开关评分、截止时间自动结束）
   pollTimer = setInterval(() => {
     if (!store.loaded) return
@@ -358,6 +429,17 @@ onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
 })
 let pollTimer = null
+
+// 初始加载失败（如后端未启动）给出错误态 + 重试，避免 unhandled rejection 进 console
+const loadError = ref('')
+async function reload() {
+  loadError.value = ''
+  try {
+    if (!store.loaded) await store.load()
+  } catch (e) {
+    loadError.value = e.message || '加载失败，请确认后端服务已启动（:8180）'
+  }
+}
 
 const selectedTemplate = computed(() =>
   store.templates.find((t) => t.id === importForm.templateId) || null,
@@ -399,25 +481,44 @@ function onTemplateChange() {
 }
 async function doImport() {
   // 标题/描述选填：留空时后端自动取仓库名与 README 简介
+  importErrors.repoUrl = ''
+  importErrors.templateId = ''
+  importErrors.demoUrl = ''
+  importErrors.weights = ''
   if (!importForm.repoUrl) {
-    toast('仓库地址必填', 'error')
-    return
+    importErrors.repoUrl = '仓库地址必填'
+  } else if (
+    !/^(https?:\/\/|git@|[\w./~-]+\/|\/|\.\/|~\/)/.test(importForm.repoUrl)
+  ) {
+    importErrors.repoUrl = '格式不正确：应为 https://…、git@… 或本地路径'
   }
   if (!importForm.templateId) {
-    toast('请选择评分模板', 'error')
+    importErrors.templateId = '请选择评分模板'
+  }
+  if (importForm.demoUrl && !/^https?:\/\//.test(importForm.demoUrl)) {
+    importErrors.demoUrl = '演示链接须以 http:// 或 https:// 开头'
+  }
+  const custom = selectedTemplate.value && selectedTemplate.value.items.some((item) => weightForm[item.id] !== item.weight)
+  if (custom) {
+    const allValid = selectedTemplate.value.items.every(
+      (item) => typeof weightForm[item.id] === 'number' && weightForm[item.id] >= 0 && weightForm[item.id] <= 100,
+    )
+    if (!allValid || weightSum.value !== 100) {
+      importErrors.weights = !allValid
+        ? '每个维度权重需为 0~100 的数字'
+        : `权重合计必须等于 100%（当前 ${weightSum.value}%）`
+    }
+  }
+  if (importErrors.repoUrl || importErrors.templateId || importErrors.demoUrl || importErrors.weights) {
+    toast('请按提示修正表单后再提交', 'error')
     return
   }
-  const custom = selectedTemplate.value.items.some((item) => weightForm[item.id] !== item.weight)
   const weights = custom
     ? selectedTemplate.value.items.map((item) => ({
         templateItemId: item.id,
         weight: weightForm[item.id],
       }))
     : null
-  if (custom && weightSum.value !== 100) {
-    toast(`权重合计必须等于 100%（当前 ${weightSum.value}%）`, 'error')
-    return
-  }
   importing.value = true
   try {
     const p = await store.importProject({
@@ -446,6 +547,7 @@ async function doImport() {
 const editing = ref(null) // Project
 const editForm = reactive({ title: '', description: '', demoUrl: '' })
 const editSubmitting = ref(false)
+const editErrors = reactive({ title: '', demoUrl: '' })
 function openEdit(p) {
   editing.value = p
   editForm.title = p.title
@@ -454,12 +556,16 @@ function openEdit(p) {
 }
 async function doEdit() {
   if (editSubmitting.value) return
+  editErrors.title = ''
+  editErrors.demoUrl = ''
   if (!editForm.title) {
-    toast('标题不能为空', 'error')
-    return
+    editErrors.title = '标题不能为空'
   }
   if (editForm.demoUrl && !/^https?:\/\//.test(editForm.demoUrl)) {
-    toast('演示链接须以 http:// 或 https:// 开头', 'error')
+    editErrors.demoUrl = '演示链接须以 http:// 或 https:// 开头'
+  }
+  if (editErrors.title || editErrors.demoUrl) {
+    toast('请按提示修正表单后再提交', 'error')
     return
   }
   editSubmitting.value = true
@@ -490,7 +596,8 @@ async function doReview() {
     value: reviewForm[item.id],
   }))
   // v-model.number 输入非法内容会得到 ''（空字符串绕过 == null 判断），必须 typeof 收紧
-  if (items.some((it) => typeof it.value !== 'number' || it.value < 0 || it.value > 100)) {
+  if (items.some((it) => invalidScore(it.value))) {
+    reviewAttempted.value = true
     toast('每个维度都需在 0~100 之间打分', 'error')
     return
   }
@@ -548,17 +655,22 @@ function onClose(p) {
 const closing = ref(null)
 async function doClose() {
   // 无 try/catch 时接口失败会卡住确认弹窗且抛 unhandled rejection
+  if (closeBusy.value) return
+  closeBusy.value = true
   try {
     await store.closeScoring(closing.value.id)
     toast('已关闭评分，F 已冻结并计算学生准确度')
   } catch (e) {
     toast(e.message || '关闭失败', 'error')
   } finally {
+    closeBusy.value = false
     closing.value = null
   }
 }
 
 async function onRun(p) {
+  if (runBusy[p.id] || p.runStatus === 'STARTING') return
+  runBusy[p.id] = true
   try {
     const updated = await store.runProject(p.id)
     toast(
@@ -568,6 +680,8 @@ async function onRun(p) {
     )
   } catch (e) {
     toast(e.message || '启动失败', 'error')
+  } finally {
+    runBusy[p.id] = false
   }
 }
 function onStop(p) {
@@ -575,12 +689,15 @@ function onStop(p) {
 }
 async function doStop() {
   // 无 try/catch 时接口失败会卡住确认弹窗且抛 unhandled rejection
+  const id = stopping.value.id
+  stopBusy[id] = true
   try {
-    await store.stopProject(stopping.value.id)
+    await store.stopProject(id)
     toast('沙箱已回收')
   } catch (e) {
     toast(e.message || '回收失败', 'error')
   } finally {
+    stopBusy[id] = false
     stopping.value = null
   }
 }
@@ -591,12 +708,15 @@ function onDelete(p) {
   deleting.value = p
 }
 async function doDelete() {
+  if (deleteBusy.value) return
+  deleteBusy.value = true
   try {
     await store.deleteProject(deleting.value.id)
     toast('项目及关联资源已删除')
   } catch (e) {
     toast(e.message || '删除失败', 'error')
   } finally {
+    deleteBusy.value = false
     deleting.value = null
   }
 }
@@ -626,7 +746,8 @@ async function doScore(p) {
     projectTemplateItemId: item.id,
     value: scoreForm[p.id][item.id],
   }))
-  if (items.some((it) => typeof it.value !== 'number' || it.value < 0 || it.value > 100)) {
+  if (items.some((it) => invalidScore(it.value))) {
+    scoreAttempted[p.id] = true
     toast('每个维度都需在 0~100 之间打分', 'error')
     return
   }
@@ -678,4 +799,14 @@ async function doScore(p) {
 .review-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .review-name { flex: 1; font-size: 13px; }
 .score-input { width: 110px; }
+
+/* 响应式：窄屏弹窗不超屏、权重编辑单列、操作按钮换行 */
+@media (max-width: 1024px) {
+  .modal-card { width: 400px; max-width: calc(100vw - 24px); padding: 16px; }
+  .modal-card.wide { width: 480px; }
+  .weight-grid { grid-template-columns: 1fr; }
+  .dim-row, .review-row { flex-wrap: wrap; }
+  .dim-input { width: 110px; }
+  .desc-cell { max-width: 180px; }
+}
 </style>

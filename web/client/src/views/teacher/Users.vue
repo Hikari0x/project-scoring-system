@@ -3,7 +3,9 @@
     <div class="page-title">学生得分</div>
 
     <div class="card">
-      <table class="table">
+      <template v-if="store.loaded">
+        <div class="table-wrap">
+          <table class="table">
         <thead>
           <tr>
             <th>排名</th>
@@ -22,8 +24,12 @@
             <td class="num mono">{{ fmtAcc(row.accuracy) }}</td>
           </tr>
         </tbody>
-      </table>
-      <EmptyState v-if="!ranked.length" text="暂无评分数据" />
+        </table>
+        </div>
+        <EmptyState v-if="!ranked.length" text="暂无评分数据" />
+      </template>
+      <ErrorState v-else-if="loadError" :text="loadError" @retry="reload" />
+      <LoadingState v-else text="正在加载学生得分…" />
     </div>
 
     <div class="hint text-muted">
@@ -33,9 +39,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppLayout from '../../components/AppLayout.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import LoadingState from '../../components/LoadingState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import { useDataStore } from '../../store/data.js'
 
 const menus = [
@@ -46,9 +54,18 @@ const menus = [
 ]
 
 const store = useDataStore()
-onMounted(async () => {
-  if (!store.loaded) await store.load()
-})
+
+// 初始加载失败（如后端未启动）给出错误态 + 重试，避免 unhandled rejection 进 console
+const loadError = ref('')
+async function reload() {
+  loadError.value = ''
+  try {
+    if (!store.loaded) await store.load()
+  } catch (e) {
+    loadError.value = e.message || '加载失败，请确认后端服务已启动（:8180）'
+  }
+}
+onMounted(reload)
 
 const ranked = computed(() => {
   const list = store.ranking.filter((r) => r.accuracy != null)

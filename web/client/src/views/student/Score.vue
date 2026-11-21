@@ -3,6 +3,7 @@
     <div class="page-title">项目测试与评分</div>
 
     <!-- 测试列表：已发布项目均可运行沙箱测试 -->
+    <template v-if="store.loaded">
     <div class="card item" v-for="p in publishedProjects" :key="p.id">
       <div class="item-head">
         <div class="item-title">{{ p.title }}</div>
@@ -29,12 +30,14 @@
           <button
             v-if="p.runStatus !== 'RUNNING' && p.runStatus !== 'STARTING'"
             class="btn btn-primary"
-            :disabled="p.runStatus === 'STARTING'"
+            :disabled="busy[p.id] || p.runStatus === 'STARTING'"
             @click="onRun(p)"
-          >运行测试</button>
+          >{{ busy[p.id] || p.runStatus === 'STARTING' ? '启动中…' : '运行测试' }}</button>
           <template v-if="p.runStatus === 'RUNNING'">
             <a class="btn btn-primary" :href="runUrl(p.id)" target="_blank" rel="noopener">打开沙箱</a>
-            <button class="btn btn-ghost" @click="onStop(p)">回收环境</button>
+            <button class="btn btn-ghost" :disabled="busy[p.id]" @click="onStop(p)">
+              {{ busy[p.id] ? '回收中…' : '回收环境' }}
+            </button>
             <button class="btn btn-ghost" @click="toggleTester(p)">
               {{ testerOpen[p.id] ? '收起接口测试' : '接口测试' }}
             </button>
@@ -76,12 +79,14 @@
               v-model.number="scoring[p.id].values[item.id]"
               type="number"
               class="input dim-input"
+              :class="{ 'input-error': attempted[p.id] && invalidScore(scoring[p.id].values[item.id]) }"
               min="0"
               max="100"
               placeholder="0~100"
-              @input="clampInput(scoring[p.id].values, item.id)"
+              @input="attempted[p.id] = false; clampInput(scoring[p.id].values, item.id)"
             />
           </div>
+          <div v-if="attempted[p.id]" class="field-error">每个维度都需在 0~100 之间打分</div>
           <div class="score-actions">
             <span v-if="store.myScoreOf(p.id) != null" class="text-muted">
               我的加权总分 {{ store.myScoreOf(p.id).toFixed(1) }} 分<span v-if="p.F != null">，与当前 F 相差 {{ gapOf(p) }} 分（实时 u ≈ {{ accOf(p) }}）</span>
@@ -96,18 +101,22 @@
         </template>
       </div>
     </div>
-
-    <EmptyState v-if="!publishedProjects.length" text="暂无已发布的测试项目" />
+    </template>
+    <ErrorState v-else-if="loadError" :text="loadError" @retry="reload" />
+    <LoadingState v-else text="正在加载项目列表…" />
+    <EmptyState v-if="store.loaded && !publishedProjects.length" text="暂无已发布的测试项目" />
   </AppLayout>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import AppLayout from '../../components/AppLayout.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import LoadingState from '../../components/LoadingState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import ApiTester from '../../components/ApiTester.vue'
 import { useDataStore } from '../../store/data.js'
 import { api } from '../../api/index.js'
@@ -137,8 +146,27 @@ const readmeState = (pid) => {
 // projectId -> 接口测试面板开关（仅 RUNNING 的可运行项目）
 const testerOpen = reactive({})
 
+// projectId -> 沙箱启停防连点；attempted -> 提交过一次后对非法输入标红
+const busy = reactive({})
+const attempted = reactive({})
+
+// v-model.number 输入非法内容会得到 ''：统一用 typeof 收紧判断
+const invalidScore = (v) => typeof v !== 'number' || Number.isNaN(v) || v < 0 || v > 100
+
+// 初始加载失败（如后端未启动）给出错误态 + 重试，避免 unhandled rejection 进 console
+const loadError = ref('')
+async function reload() {
+  loadError.value = ''
+  try {
+    if (!store.loaded) await store.load()
+  } catch (e) {
+    loadError.value = e.message || '加载失败，请确认后端服务已启动（:8180）'
+  }
+}
+
 onMounted(async () => {
-  if (!store.loaded) await store.load()
+  await reload()
+  if (!store.loaded) return
   await prefillScoring()
   // 与教师端实时同步：每 10s 轮询（教师开启/关闭评分、截止自动结束后，学生端立即反映）
   pollTimer = setInterval(() => {
@@ -200,19 +228,27 @@ async function prefillScoring() {
 }
 
 async function onRun(p) {
+  if (busy[p.id] || p.runStatus === 'STARTING') return
+  busy[p.id] = true
   try {
     const updated = await store.runProject(p.id)
     toast(updated.runStatus === 'RUNNING' ? '沙箱已启动，可点击“打开沙箱”' : '沙箱启动中，请稍后刷新')
   } catch (e) {
     toast(e.message || '启动失败', 'error')
+  } finally {
+    busy[p.id] = false
   }
 }
 async function onStop(p) {
+  if (busy[p.id]) return
+  busy[p.id] = true
   try {
     await store.stopProject(p.id)
     toast('沙箱已回收')
   } catch (e) {
     toast(e.message || '回收失败', 'error')
+  } finally {
+    busy[p.id] = false
   }
 }
 
@@ -247,7 +283,8 @@ async function onSubmit(p) {
     value: st.values[item.id],
   }))
   // v-model.number 输入非法内容会得到 ''（空字符串绕过 == null 判断），必须 typeof 收紧
-  if (items.some((it) => typeof it.value !== 'number' || it.value < 0 || it.value > 100)) {
+  if (items.some((it) => invalidScore(it.value))) {
+    attempted[p.id] = true
     toast('每个维度都需在 0~100 之间打分', 'error')
     return
   }
@@ -285,7 +322,17 @@ async function onSubmit(p) {
 .dim-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .dim-name { flex: 1; font-size: 14px; }
 .dim-input { width: 120px; }
-.score-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.score-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+
+/* 响应式：窄屏标题/行内元素换行，不挤压 */
+@media (max-width: 1024px) {
+  .item-head { flex-wrap: wrap; }
+  .row { gap: 6px; }
+  .dim-row { flex-wrap: wrap; }
+  .dim-input { width: 110px; }
+  .score-actions { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .strong { font-size: 16px; }
+}
 
 /* README markdown 渲染基础排版 */
 .markdown-body { font-size: 14px; line-height: 1.7; color: var(--text, #111827); }

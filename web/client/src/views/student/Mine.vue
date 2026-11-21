@@ -14,7 +14,9 @@
     </div>
 
     <div class="card">
-      <table class="table">
+      <template v-if="store.loaded">
+        <div class="table-wrap">
+          <table class="table">
         <thead>
           <tr>
             <th>项目名</th>
@@ -43,8 +45,12 @@
             </td>
           </tr>
         </tbody>
-      </table>
-      <EmptyState v-if="!rows.length" text="还没有参与过项目评分" />
+        </table>
+        </div>
+        <EmptyState v-if="!rows.length" text="还没有参与过项目评分" />
+      </template>
+      <ErrorState v-else-if="loadError" :text="loadError" @retry="reload" />
+      <LoadingState v-else text="正在加载我的得分…" />
     </div>
 
     <div class="hint text-muted">
@@ -54,10 +60,12 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppLayout from '../../components/AppLayout.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import LoadingState from '../../components/LoadingState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import { useDataStore } from '../../store/data.js'
 
 const menus = [
@@ -67,9 +75,17 @@ const menus = [
 
 const store = useDataStore()
 
-onMounted(async () => {
-  if (!store.loaded) await store.load()
-})
+// 初始加载失败（如后端未启动）给出错误态 + 重试，避免 unhandled rejection 进 console
+const loadError = ref('')
+async function reload() {
+  loadError.value = ''
+  try {
+    if (!store.loaded) await store.load()
+  } catch (e) {
+    loadError.value = e.message || '加载失败，请确认后端服务已启动（:8180）'
+  }
+}
+onMounted(reload)
 
 // 必须用 computed 包一层：直接 `const rows = store.myScoreRows` 会在 setup 时把当时的空数组
 // 拷贝下来，后续 store.load() 填充数据也不会触发更新（进页面即空白）。
@@ -93,4 +109,8 @@ const gap = (row) => (row.F == null ? '—' : Math.abs(row.myTotal - row.F).toFi
   font-size: 12px; color: #4B5563; white-space: nowrap;
 }
 .hint { margin-top: 12px; font-size: 13px; }
+@media (max-width: 1024px) {
+  .cards { flex-direction: column; }
+  .stat { padding: 10px; }
+}
 </style>

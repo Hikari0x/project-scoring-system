@@ -2,6 +2,7 @@
   <AppLayout :menus="menus">
     <div class="page-title">项目结果</div>
 
+    <template v-if="store.loaded">
     <div class="card" v-for="p in store.projects" :key="p.id">
       <div class="proj-head">
         <span class="proj-title">{{ p.title }}</span>
@@ -14,7 +15,8 @@
       <div class="dist-wrap" style="width: 320px;">
         <ScoreDistribution :scores="store.scoresOfProject(p.id)" />
       </div>
-      <table class="table detail" v-if="scoresOf(p.id).length">
+      <div class="table-wrap" v-if="scoresOf(p.id).length">
+      <table class="table detail">
         <thead>
           <tr>
             <th>学生</th>
@@ -34,10 +36,14 @@
           </tr>
         </tbody>
       </table>
+      </div>
       <div v-else class="text-muted">暂无评分</div>
     </div>
+    </template>
+    <ErrorState v-else-if="loadError" :text="loadError" @retry="reload" />
+    <LoadingState v-else text="正在加载项目结果…" />
 
-    <EmptyState v-if="!store.projects.length" text="暂无项目" />
+    <EmptyState v-if="store.loaded && !store.projects.length" text="暂无项目" />
     <div class="hint text-muted">
       注：评测分与各学生评分明细仅教师可见；学生之间评分互不可见。评分中项目 F 实时计算（教师可见），关闭评分后冻结公布。
     </div>
@@ -45,11 +51,13 @@
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import AppLayout from '../../components/AppLayout.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import ScoreDistribution from '../../components/ScoreDistribution.vue'
 import EmptyState from '../../components/EmptyState.vue'
+import LoadingState from '../../components/LoadingState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import { useDataStore } from '../../store/data.js'
 
 const menus = [
@@ -60,10 +68,19 @@ const menus = [
 ]
 
 const store = useDataStore()
-onMounted(async () => {
-  if (!store.loaded) await store.load()
-  await Promise.all(store.projects.map((p) => store.ensureProjectScores(p.id)))
-})
+
+// 初始加载失败（如后端未启动）给出错误态 + 重试，避免 unhandled rejection 进 console
+const loadError = ref('')
+async function reload() {
+  loadError.value = ''
+  try {
+    if (!store.loaded) await store.load()
+    await Promise.all(store.projects.map((p) => store.ensureProjectScores(p.id)))
+  } catch (e) {
+    loadError.value = e.message || '加载失败，请确认后端服务已启动（:8180）'
+  }
+}
+onMounted(reload)
 
 const fmtF = (f) => (f == null ? '暂无评分' : f.toFixed(1))
 const scoresOf = (id) => store.projectScores[id] || []
@@ -90,4 +107,8 @@ function dimNameOf(templateItemId) {
 .dist-wrap { margin-bottom: 12px; }
 .detail { margin-top: 10px; font-size: 13px; }
 .hint { margin-top: 12px; font-size: 13px; }
+@media (max-width: 1024px) {
+  .dist-wrap { width: 100% !important; max-width: 360px; }
+  .proj-head { gap: 8px; font-size: 14px; }
+}
 </style>

@@ -68,3 +68,15 @@ a { color: var(--primary); text-decoration: none; }
 .mono { font-variant-numeric: tabular-nums; font-family: "SF Mono", Menlo, Consolas, monospace; }
 .text-muted { color: var(--text-light); }
 .page-title { font-size: 20px; font-weight: 600; margin-bottom: 16px; }
+
+/* 表单校验错误态：内联提示 + 输入框红框 */
+.input-error { border-color: var(--danger) !important; }
+.input-error:focus { outline: 2px solid var(--danger); border-color: transparent; }
+.field-error { color: var(--danger); font-size: 12px; margin-top: 4px; line-height: 1.4; }
+
+/* 宽表格横向滚动容器（窄屏不挤压布局） */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+@media (max-width: 1024px) {
+  .page-title { font-size: 18px; margin-bottom: 12px; }
+}

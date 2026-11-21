@@ -18,6 +18,7 @@ export const useDataStore = defineStore('data', {
     projectScores: {}, // projectId -> ScoreView[]
     myProjectScores: {}, // projectId -> UserProjectRow | null
     loaded: false,
+    initializing: false, // 首次 load 进行中（页面骨架/LoadingState 依据它区分“加载中”与“空数据”）
   }),
   getters: {
     // 项目列表（后端已带 n、F、runStatus 等），直接返回
@@ -42,20 +43,25 @@ export const useDataStore = defineStore('data', {
   actions: {
     async load() {
       const user = useUserStore()
-      const [projects, me, templates] = await Promise.all([
-        api.getProjects(),
-        api.getMyScore(),
-        api.getTemplates(),
-      ])
-      this.projects = projects
-      this.myScoreRows = me.rows || []
-      this.mySummary = me.summary || { count: 0, accuracy: null }
-      this.templates = templates || []
-      // 排名仅教师可见：学生后端返回 403，跳过
-      if (user.role === 'teacher') {
-        this.ranking = (await api.getRanking()) || []
+      this.initializing = true
+      try {
+        const [projects, me, templates] = await Promise.all([
+          api.getProjects(),
+          api.getMyScore(),
+          api.getTemplates(),
+        ])
+        this.projects = projects
+        this.myScoreRows = me.rows || []
+        this.mySummary = me.summary || { count: 0, accuracy: null }
+        this.templates = templates || []
+        // 排名仅教师可见：学生后端返回 403，跳过
+        if (user.role === 'teacher') {
+          this.ranking = (await api.getRanking()) || []
+        }
+        this.loaded = true
+      } finally {
+        this.initializing = false
       }
-      this.loaded = true
     },
 
     // 提交打分/开启关闭/运行回收后局部刷新

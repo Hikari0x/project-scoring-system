@@ -4,9 +4,14 @@
       <div class="title">{{ title }}</div>
       <div class="content" v-if="content">{{ content }}</div>
       <div class="actions">
-        <button class="btn btn-ghost" @click="$emit('cancel')">取消</button>
-        <button class="btn" :class="danger ? 'btn-danger' : 'btn-primary'" @click="$emit('confirm')">
-          {{ okText }}
+        <button class="btn btn-ghost" :disabled="busy" @click="$emit('cancel')">取消</button>
+        <button
+          class="btn"
+          :class="danger ? 'btn-danger' : 'btn-primary'"
+          :disabled="busy"
+          @click="$emit('confirm')"
+        >
+          {{ busy ? '处理中…' : okText }}
         </button>
       </div>
     </div>
@@ -19,6 +24,7 @@ defineProps({
   content: { type: String, default: '' },
   danger: { type: Boolean, default: false },
   okText: { type: String, default: '确认' },
+  busy: { type: Boolean, default: false }, // 异步确认进行中：防重复点击
 })
 defineEmits(['confirm', 'cancel'])
 </script>
