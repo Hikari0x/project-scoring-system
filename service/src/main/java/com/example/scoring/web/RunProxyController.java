@@ -49,6 +49,8 @@ public class RunProxyController {
             response.getWriter().write("{\"code\":409,\"message\":\"项目沙箱未运行，请先启动\",\"data\":null}");
             return;
         }
+        // 上报访问：空闲回收据此滑动计时窗口，活跃使用的沙箱不会被自动回收
+        runEnvService.touch(id);
 
         String prefix = "/api/projects/" + id + "/run";
         String uri = request.getRequestURI();

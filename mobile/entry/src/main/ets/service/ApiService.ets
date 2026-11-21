@@ -5,14 +5,17 @@ import {
   ImportProjectRequest,
   LoginRequest,
   LoginResponse,
+  MyScoreResponse,
   OpenScoringRequest,
   ProjectView,
   RankingRow,
   RegisterRequest,
   ReviewRequest,
   ScoreView,
+  SubmitScoreRequest,
   TeacherAccountView,
   TemplateView,
+  UserProjectRow,
   UserView
 } from '../model/Types';
 
@@ -108,6 +111,36 @@ export class ApiService {
     });
   }
 
+  /** 项目 README 全文（v1.12 评分材料；学生仅已发布项目，无 README 404） */
+  static getProjectReadme(projectId: number): Promise<string> {
+    return HttpUtil.request<string>(`/api/projects/${projectId}/readme`, {
+      token: AuthStore.tokenValue
+    });
+  }
+
+  /** 我在此项目的评分（未打分返回 null；打分表单进入时预填） */
+  static getMyScoreOfProject(projectId: number): Promise<UserProjectRow | null> {
+    return HttpUtil.request<UserProjectRow | null>(`/api/projects/${projectId}/my-score`, {
+      token: AuthStore.tokenValue
+    });
+  }
+
+  /** 提交/更新维度打分（仅 SCORING 项目；重复提交为更新） */
+  static submitScore(req: SubmitScoreRequest): Promise<ScoreView> {
+    return HttpUtil.request<ScoreView>('/api/scores', {
+      method: http.RequestMethod.POST,
+      body: req,
+      token: AuthStore.tokenValue
+    });
+  }
+
+  /** 我的得分：所有参与项目行（含实时 F/u）+ 累计准确度概览 */
+  static getMyScore(): Promise<MyScoreResponse> {
+    return HttpUtil.request<MyScoreResponse>('/api/users/me/score', {
+      token: AuthStore.tokenValue
+    });
+  }
+
   /** 全员累计准确度排名（仅教师：u/排名不向学生公开） */
   static getRanking(): Promise<RankingRow[]> {
     return HttpUtil.request<RankingRow[]>('/api/users/ranking', { token: AuthStore.tokenValue });
@@ -128,8 +161,4 @@ export class ApiService {
       token: AuthStore.tokenValue
     });
   }
-
-  // TODO(下一轮)：GET  /api/projects/{id}/my-score          我在此项目的评分（预填打分表单）
-  // TODO(下一轮)：POST /api/scores                          提交/更新维度打分
-  // TODO(下一轮)：GET  /api/users/me/score                  我的得分（MinePage）
 }

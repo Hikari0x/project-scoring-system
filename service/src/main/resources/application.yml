@@ -45,6 +45,13 @@ app:
     # 容器资源上限（docker run --memory/--cpus），防止单个项目占满宿主机
     container-memory: ${RUN_CONTAINER_MEMORY:1g}
     container-cpus: ${RUN_CONTAINER_CPUS:1.5}
+    # 空闲容器自动回收（端口段有限，长期 RUNNING 会阻塞其他项目启动）：
+    # 最近一次代理访问超过 idle-timeout-min 分钟无访问即回收；单次连续运行超过
+    # max-runtime-min 分钟即使活跃也回收；清扫周期 sweep-interval-ms。
+    idle-recycle-enabled: ${RUN_IDLE_RECYCLE_ENABLED:true}
+    idle-timeout-min: ${RUN_IDLE_TIMEOUT_MIN:30}
+    max-runtime-min: ${RUN_MAX_RUNTIME_MIN:240}
+    sweep-interval-ms: ${RUN_SWEEP_INTERVAL_MS:60000}
 
 springdoc:
   swagger-ui:

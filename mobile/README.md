@@ -4,16 +4,15 @@
 
 > 移动端 = **学生评委端 + 教师轻管理端**：学生看项目 → 运行测试 → 维度打分 → 看成绩；教师可导入项目、内部评测、开关评分、沙箱启停、查看排名与明细、管理教师账号（v1.6 起支持）。重度管理操作仍以 Web 端为主。详细设计见《docs/移动端/01-移动端开发文档.md》。
 
-## 当前进度（v1.8）
+## 当前进度（v1.13）
 
 ### 已实现
 
 - 工程壳：AppScope + entry 模块、路由登记、`ohos.permission.INTERNET` 权限、备份 Ability；
-- 类型层 `model/Types.ets` / 网络层 `service/HttpUtil.ets` / 登录态 `store/AuthStore.ets` / 接口层 `service/ApiService.ets`（学生 + 教师/通用共 14+ 接口）；
+- 类型层 `model/Types.ets` / 网络层 `service/HttpUtil.ets` / 登录态 `store/AuthStore.ets` / 接口层 `service/ApiService.ets`（学生 + 教师/通用共 18 接口：登录注册/项目列表/README/my-score/提交打分/我的得分/模板/导入/评测/开关评分/运行/回收/明细/排名/账号）；
 - 公共层（v1.8 抽取）：`common/PageLoad.ets`（LoadGuard 请求竞态守卫 + errText/isUnauthorized）、`common/Format.ets`（日期/分数工具）、`components/PageHeader.ets`（标准页头）、`components/ListStateView.ets`（列表四分支：加载/错误/空态/内容）、`components/ActionChip.ets`、`components/StatusTag.ets`；
-- 学生端（部分）：`LoginPage`（双身份卡片 + 登录/注册）、`ProjectListPage`（下拉刷新 + 卡片 + 我的得分入口）；
-- 教师端（已实现）：`TeacherWorkbenchPage`（工作台：全状态项目卡片 + 按状态操作）、`TeacherImportPage`（导入 + 模板权重微调）、`TeacherReviewPage`（内部评测 ≥60 发布）、`TeacherRankingPage`（学生排名）、`TeacherAccountsPage`（教师账号）、`ProjectScoresPage`（评分明细，v1.8 补齐竞态守卫与下拉刷新）；
-- 占位待接入：`ProjectDetailPage` / `ScorePage` / `MinePage`（学生端 3 页，见"下一轮待接入"）。
+- 学生端（v1.13 补齐）：`LoginPage`（双身份卡片 + 登录/注册）、`ProjectListPage`（下拉刷新 + 卡片 + 我的得分入口）、`ProjectDetailPage`（评分材料分层 + README + `Web` 组件内嵌沙箱/演示链接 + 沙箱启停）、`ScorePage`（维度滑块+输入双通道打分，my-score 预填，重复提交为更新）、`MinePage`（累计概览 + 各项目 F/u 实时口径）；
+- 教师端（已实现）：`TeacherWorkbenchPage`（工作台：全状态项目卡片 + 按状态操作）、`TeacherImportPage`（导入 + 模板权重微调）、`TeacherReviewPage`（内部评测 ≥60 发布）、`TeacherRankingPage`（学生排名）、`TeacherAccountsPage`（教师账号）、`ProjectScoresPage`（评分明细，v1.8 补齐竞态守卫与下拉刷新）。
 
 ### 健壮性约定（历史轮次沉淀，新页面必须遵守）
 
@@ -50,6 +49,7 @@
 - **箭头回调参数必须显式类型**：Promise `.catch((err: Error) => ...)`、事件回调 `(v: string) => ...` 不能省略类型；
 - **对象字面量必须绑定显式 interface**：请求体先声明 `LoginRequest` / `RegisterRequest` 并组 typed const 再传入，不能直接内联字面量；路由参数同理用 `ProjectRouteParams`；
 - **Refresh 下拉刷新事件**：`onRefreshing(callback: () => void)`，不是 `onRefresh`；
+- **Web 组件内嵌网页**（v1.13）：`import { webview } from '@kit.ArkWeb'` + `Web({ src: this.webSrc, controller: this.webCtrl })`，`@State` 的 `src` 变化触发重新加载；沙箱代理公开放行，无需注入 token；
 - **废弃路由 API**：全局 `router.back()` / `router.getParams()` / `router.pushUrl()` / `router.replaceUrl()` 已废弃，改用 `this.getUIContext().getRouter()` 对应方法。
 
 > 剩余两类告警不阻塞编译，且与参考工程 MoodMuse 基线一致：`getContext(this)`、`promptAction.showDialog` 的废弃提示；以及 Preferences / 路由等"Function may throw exceptions"的异常处理建议提示。
@@ -80,9 +80,9 @@ entry/src/main/ets/
     ├── Index.ets               # 按角色路由：教师 → 工作台，学生 → 项目列表
     ├── LoginPage.ets
     ├── ProjectListPage.ets
-    ├── ProjectDetailPage.ets   # 占位
-    ├── ScorePage.ets           # 占位
-    ├── MinePage.ets            # 占位
+    ├── ProjectDetailPage.ets   # 详情 + README + Web 内嵌沙箱/演示（v1.13）
+    ├── ScorePage.ets           # 维度打分：滑块+输入，my-score 预填（v1.13）
+    ├── MinePage.ets            # 我的得分：累计概览 + F/u（v1.13）
     └── teacher/                # 教师端 6 页：工作台 / 导入 / 内部评测 / 排名 / 账号 / 评分明细
 ```
 
@@ -119,7 +119,6 @@ App 图标为本地参考工程复制的占位图（background / foreground / st
 
 ## 下一轮待接入
 
-- `ProjectDetailPage`：项目详情 + `Web` 组件内嵌沙箱 `/api/projects/{id}/run/`；
-- `ScorePage`：按模板渲染维度表单，提交 `POST /api/scores`，进入前拉取 `my-score` 预填；
-- `MinePage`：`GET /api/users/me/score` 个人成绩与打分准确度；
-- 沙箱启动 / 回收接口封装。
+- `ohosTest` 单元测试（hypium 用例，含 HttpUtil 信封解析 / parseScoreInput 边界）；
+- README Markdown 渲染（当前纯文本展示，可评估轻量 MD 渲染库或 `RichText`）;
+- `Web` 内嵌视图增加加载进度条与错误兜底页（当前最小实现）。

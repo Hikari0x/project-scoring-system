@@ -10,6 +10,7 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -51,6 +53,18 @@ public class RunEnvService {
     @Value("${app.run.data-dir:./data/projects}")
     private String dataDir;
 
+    /** 空闲容器自动回收开关（端口段有限，长期 RUNNING 会阻塞其他项目启动）。 */
+    @Value("${app.run.idle-recycle-enabled:true}")
+    private boolean idleRecycleEnabled;
+
+    /** 空闲回收阈值（分钟）：最近一次代理访问距今超过该值即回收。 */
+    @Value("${app.run.idle-timeout-min:30}")
+    private long idleTimeoutMin;
+
+    /** 单次运行硬上限（分钟）：即使持续活跃也回收，保证端口段最终可用。 */
+    @Value("${app.run.max-runtime-min:240}")
+    private long maxRuntimeMin;
+
     private final ProjectRepository projectRepository;
     private final ProjectService projectService;
     private final SandboxWorkspaceManager workspaceManager;
@@ -63,6 +77,12 @@ public class RunEnvService {
 
     /** 本实例分配的端口归属 port → projectId：僵尸纠正/停止时只释放自己名下的端口，防止误释放他项目端口。 */
     private final ConcurrentHashMap<Integer, Long> portOwners = new ConcurrentHashMap<>();
+
+    /** projectId → 本次容器启动时间（epoch ms）：max-runtime 硬上限的计时起点。 */
+    private final ConcurrentHashMap<Long, Long> activeSince = new ConcurrentHashMap<>();
+
+    /** projectId → 最近一次沙箱代理访问时间（epoch ms）：空闲回收的计时依据（见 RunProxyController.touch）。 */
+    private final ConcurrentHashMap<Long, Long> lastAccessAt = new ConcurrentHashMap<>();
 
     public RunEnvService(ProjectRepository projectRepository,
                          ProjectService projectService,
@@ -156,6 +176,8 @@ public class RunEnvService {
             p.setRunPort(port);
             projectRepository.save(p);
             allocatedPort = null; // 已落库为 RUNNING，后续由 stop 负责释放
+            activeSince.put(projectId, System.currentTimeMillis());
+            lastAccessAt.put(projectId, System.currentTimeMillis());
             log.info("项目 {} 容器已启动：127.0.0.1:{}", projectId, port);
             return projectService.view(projectId, admin, userId);
         } catch (BusinessException e) {
@@ -178,16 +200,78 @@ public class RunEnvService {
             if (!admin && !isPublished(p.getStatus())) {
                 throw new BusinessException(403, "项目未发布，不可操作");
             }
-            Path logFile = artifactsDirOf(p).resolve("run.log");
-            containerRunner.appendContainerLogs(projectId, logFile);
-            containerRunner.removeContainerQuietly(projectId);
-            releasePortSafely(p.getRunPort(), projectId);
-            p.setRunStatus(RunStatus.STOPPED);
-            p.setRunPort(null);
-            projectRepository.save(p);
-            log.info("项目 {} 容器已回收", projectId);
+            recycleInternal(p, "手动回收");
             return projectService.view(projectId, admin, userId);
         }
+    }
+
+    /** 代理层上报访问：滑动空闲计时窗口（仅对已跟踪的运行中容器生效）。 */
+    public void touch(Long projectId) {
+        if (lastAccessAt.containsKey(projectId)) {
+            lastAccessAt.put(projectId, System.currentTimeMillis());
+        }
+    }
+
+    /**
+     * 空闲容器自动回收（定时清扫）：端口段有限（默认 18000~18100），长期 RUNNING 会阻塞其他项目。
+     * - 空闲超时：最近一次代理访问距今超过 idle-timeout-min → 回收；
+     * - 硬上限：本次连续运行超过 max-runtime-min，即使活跃也回收（保证端口段最终可用）；
+     * - 僵尸纠正：DB 为 RUNNING 但容器已不存在（外部删除/后端重启遗留）→ 重置为未运行并释放端口。
+     */
+    @Scheduled(fixedDelayString = "${app.run.sweep-interval-ms:60000}")
+    public void recycleIdleContainers() {
+        if (!idleRecycleEnabled) {
+            return;
+        }
+        List<Project> running = projectRepository.findByRunStatus(RunStatus.RUNNING);
+        for (Project p : running) {
+            synchronized (lockOf(p.getId())) {
+                sweepOne(p);
+            }
+        }
+    }
+
+    private void sweepOne(Project p) {
+        Long id = p.getId();
+        long now = System.currentTimeMillis();
+        if (!containerRunner.containerRunning(id)) {
+            log.info("清扫：项目 {} 状态为 RUNNING 但容器不存在，纠正为未运行", id);
+            releasePortSafely(p.getRunPort(), id);
+            p.setRunPort(null);
+            p.setRunStatus(RunStatus.NOT_STARTED);
+            projectRepository.save(p);
+            activeSince.remove(id);
+            lastAccessAt.remove(id);
+            return;
+        }
+        Long since = activeSince.get(id);
+        if (since == null) {
+            // 后端重启后遗留的运行中容器（本进程无计时基线）：以本轮为基线，给满窗口后再判回收
+            activeSince.put(id, now);
+            lastAccessAt.put(id, now);
+            return;
+        }
+        long idleMs = now - lastAccessAt.getOrDefault(id, now);
+        long runtimeMs = now - since;
+        if (runtimeMs >= maxRuntimeMin * 60_000L) {
+            recycleInternal(p, "超过最大运行时长 " + maxRuntimeMin + " 分钟");
+        } else if (idleMs >= idleTimeoutMin * 60_000L) {
+            recycleInternal(p, "空闲超过 " + idleTimeoutMin + " 分钟无访问");
+        }
+    }
+
+    /** 回收核心：日志留档 → 删容器 → 释放端口 → 置 STOPPED。调用方必须持有 projectId 生命周期锁。 */
+    private void recycleInternal(Project p, String reason) {
+        Long id = p.getId();
+        containerRunner.appendContainerLogs(id, artifactsDirOf(p).resolve("run.log"));
+        containerRunner.removeContainerQuietly(id);
+        releasePortSafely(p.getRunPort(), id);
+        p.setRunStatus(RunStatus.STOPPED);
+        p.setRunPort(null);
+        projectRepository.save(p);
+        activeSince.remove(id);
+        lastAccessAt.remove(id);
+        log.info("项目 {} 容器已回收：{}", id, reason);
     }
 
     private Object lockOf(Long projectId) {

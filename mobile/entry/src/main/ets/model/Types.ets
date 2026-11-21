@@ -78,6 +78,8 @@ export interface ProjectView {
   runCommand?: string;
   runnable?: boolean;
   builtin?: boolean;
+  /** 演示材料链接（v1.12）：不可运行项目的核心评分证据，须 http(s):// */
+  demoUrl?: string;
 }
 
 /** 评分模板视图（对应 TemplateView）：模板名 + 维度与权重列表 */
@@ -126,6 +128,41 @@ export interface ScoreItemRequest {
   value: number;
 }
 
+/** 提交/更新评分请求（对应 SubmitScoreRequest）：项目 id + 全部维度分值 */
+export interface SubmitScoreRequest {
+  projectId: number;
+  items: ScoreItemRequest[];
+}
+
+/** 我的维度分（用户视角，对应 MyDimensionItem）：维度名 + 分值 */
+export interface MyDimensionItem {
+  dimensionName: string;
+  value: number;
+}
+
+/** 我的得分页单行（对应 UserProjectRow）：F 评分中保密、结束后公布；u 仅已结束可计算 */
+export interface UserProjectRow {
+  projectId: number;
+  title: string;
+  status: ProjectStatus;
+  myTotal?: number;
+  items?: MyDimensionItem[];
+  F?: number;
+  u?: number;
+}
+
+/** 我的累计准确度概览（对应 MySummary）：参与已结束项目数 + 累计准确度 */
+export interface MySummary {
+  count: number;
+  accuracy?: number;
+}
+
+/** 我的得分页完整响应（对应 MyScoreResponse）：历史行 + 概览 */
+export interface MyScoreResponse {
+  rows: UserProjectRow[];
+  summary: MySummary;
+}
+
 /** 教师内部评测请求（对应 ReviewRequest）：逐维度打分 + 评测意见 */
 export interface ReviewRequest {
   items: ScoreItemRequest[];
@@ -159,4 +196,5 @@ export type RequestBody =
   RegisterRequest |
   ImportProjectRequest |
   ReviewRequest |
-  OpenScoringRequest;
+  OpenScoringRequest |
+  SubmitScoreRequest;

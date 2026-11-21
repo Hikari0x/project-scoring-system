@@ -2,6 +2,41 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.13 · 移动端学生端补齐 + 空闲容器自动回收（2026-11-21）
+
+> 背景：移动端教师端已齐而学生端详情/打分/我的得分 3 页长期占位（`mobile/README.md` 下一轮待接入）；后端沙箱端口段 18000~18100 缺空闲回收，长期 RUNNING 会阻塞其他项目启动（`HANDOVER.md` 待办第 2 项）。本轮一并落地。
+
+### 1. 移动端（mobile）：学生端 3 页实装
+
+| 页面 | 内容 |
+|---|---|
+| `ProjectDetailPage`（重写） | 评分材料分层展示（v1.12 口径）：项目元信息（状态/F+提示/截止/沙箱状态/发布者）、维度与权重卡、README 折叠区（`GET /api/projects/{id}/readme`，404 归一为"该项目没有 README"）、不可运行项目（`runnable=false`）提示用 README+演示材料评分；沙箱启动/回收（busy 锁 + 回收二次确认）成功后 `Web` 组件内嵌 `API_BASE + /api/projects/{id}/run/` 在线体验（独立 webMode 视图，`webview.WebviewController`）；`demoUrl`「观看演示 ↗」内嵌打开；SCORING 显示「前往打分」入口 |
+| `ScorePage`（重写） | 按项目维度快照渲染打分表单：滑块 + 数字输入双通道（0~100 整数，`parseScoreInput` 校验）；进入即拉 `GET /api/projects/{id}/my-score` 预填（重复提交为更新，已提交显示加权总分提示）；提交 `POST /api/scores`，成功 toast 加权总分并返回；仅 SCORING 可提交（前后端双重校验）；已提交者显示实时 F |
+| `MinePage`（重写） | `GET /api/users/me/score`：累计概览卡（参与已结束项目数 + 累计准确度）+ 项目行卡（我的加权总分 / F + 状态提示 / 我的准确度 u，评分中实时口径）；下拉刷新 + 竞态守卫 + 四分支列表态；点行卡进项目详情 |
+| 类型/接口层 | `Types.ets` 新增 `SubmitScoreRequest` / `UserProjectRow` / `MyDimensionItem` / `MySummary` / `MyScoreResponse`，`ProjectView` 补 `demoUrl`；`ApiService.ets` 新增 `getProjectReadme` / `getMyScoreOfProject` / `submitScore` / `getMyScore` 四接口封装，TODO 清零 |
+| 健壮性沿用 | LoadGuard 竞态守卫、401 自动登出、`errText` 透传后端文案、`onPageShow` 返回刷新（打分/回收后列表自动更新） |
+
+### 2. 后端（service）：空闲容器自动回收（HANDOVER 待办第 2 项）
+
+| 内容 | 说明 |
+|---|---|
+| 定时清扫 | `@EnableScheduling` + `RunEnvService.recycleIdleContainers()`（`@Scheduled` 默认 60s，`app.run.sweep-interval-ms`）：扫 `findByRunStatus(RUNNING)`，逐项目持生命周期锁判定 |
+| 空闲回收 | `RunProxyController` 每次转发调 `RunEnvService.touch(id)` 滑动空闲窗口；距最近一次代理访问超过 `app.run.idle-timeout-min`（默认 30 分钟）→ 日志留档 + 删容器 + 按归属释放端口 + 置 STOPPED |
+| 硬上限 | 单次连续运行超过 `app.run.max-runtime-min`（默认 240 分钟）即使持续活跃也回收，保证端口段最终可用 |
+| 僵尸纠正增强 | 清扫发现 DB 为 RUNNING 但容器不存在 → 重置 NOT_STARTED + 归属释放端口，不再等下一次启动请求；后端重启遗留的运行中容器（无计时基线）以首轮为基线给满窗口后再判 |
+| stop 重构 | 手动回收与自动回收共用 `recycleInternal(p, reason)`（日志/删容器/释放端口/STOPPED/清理计时 Map），`portOwners` 归属保护逻辑不变 |
+| 配置 | `app.run.idle-recycle-enabled`（默认 true，可整体关闭）/ `idle-timeout-min` / `max-runtime-min` / `sweep-interval-ms`，均支持环境变量覆盖 |
+
+### 3. 验证
+
+- 后端：`mvn test` **54/54**（新增 `RunEnvServiceRecycleTest` 8 用例：空闲超时回收 / 活跃保活 / 硬上限 / 僵尸纠正 / 重启遗留给满窗口 / touch 滑窗 / 开关关闭 / 端口归属保护）；
+- 移动端：`devecocli check arkts` 无 error（告警与基线一致：`showToast`/`showDialog` 废弃提示、"Function may throw" 建议），`devecocli build` BUILD SUCCESSFUL；
+- 环境：交接清单走查通过——后端 8180 / 前端 5173 / colima 健康，`lht` + `demo01` 登录、项目列表（含 mark-reading `runnable=false` + demoUrl）、内置图书系统运行测试（RUNNING → 代理 302→/login 200）→ 停止回收全链路 OK。
+
+### 4. v1.9 体验通道评估结论（未实装，待专项）
+
+设计已完备（需求 §4.5 / 后端 §14），实现顺序 P0（`project_channels` + `experience_records` 两表 + 凭证解锁二次校验）→ P1（ARTIFACT 上传下载 + MEDIA）→ P2（识别扩展 go/cargo/compose）→ P3（Web 终端）。本轮不动评分状态机与 F/u 算法；`SANDBOX_OPEN` 埋点建议采用"前端登录态调埋点接口"方案（代理层保持零鉴权）。工作量估计：P0 约 1 轮（表 + 服务 + 打分提交校验 + 三端表单联动），P1 再 1 轮（上传/下载/媒体库），建议单独排期。
+
 ## v1.12 · 全类型项目导入：不可运行项目可评分（2026-11-21）
 
 > 背景：鸿蒙 ArkTS 项目（如 mark-reading）等移动端/桌面/游戏项目无法在 HTTP 沙箱中运行，此前导入直接 400 拒绝。本轮确立「评分证据分层」模型：在线运行只是证据来源之一，README + 演示链接 + 接口测试 + 代码本身同为合法评分依据。
