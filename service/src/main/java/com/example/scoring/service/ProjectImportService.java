@@ -115,8 +115,10 @@ public class ProjectImportService {
             }
 
             project.setSourcePath(workspace.toAbsolutePath().normalize().toString());
-            // v1.12：识别不出可运行技术栈（鸿蒙/桌面/游戏等）不再拒绝导入——runnable=false 仅评分不运行
-            project.setRunCommand(dockerfileGenerator.tryDetectRunCommand(workspace));
+            // v1.15：Git 导入项目暂不做本地 Linux 容器/Web IDE——在线运行由远程仓库（cnb 云原生）
+            // 承担，本地只负责评分；runCommand 置空使 runnable=false，前端展示"前往远程仓库"跳转。
+            // 技术栈识别逻辑保留在 DockerfileGenerator（内置项目构建仍在用），后续如需恢复仅改此处。
+            project.setRunCommand(null);
             project.setDemoUrl(isBlank(request.demoUrl()) ? null : request.demoUrl().trim());
             createSnapshot(project, template, request.weights());
             return projectRepository.save(project);

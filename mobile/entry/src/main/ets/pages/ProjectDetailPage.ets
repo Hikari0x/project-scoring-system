@@ -199,6 +199,17 @@ struct ProjectDetailPage {
     this.webMode = true;
   }
 
+  /** Web 内嵌态打开远程仓库（Git 项目在线运行由远程仓库承担，本地仅评分；内置项目无 https 地址不展示） */
+  private openRepo(): void {
+    const p = this.project;
+    if (!p || !p.repoUrl || !/^https?:\/\//.test(p.repoUrl)) {
+      return;
+    }
+    this.webTitle = '远程仓库';
+    this.webSrc = p.repoUrl;
+    this.webMode = true;
+  }
+
   private goScore(): void {
     const params: ProjectRouteParams = { projectId: this.projectId };
     this.getUIContext().getRouter().pushUrl({ url: 'pages/ScorePage', params: params });
@@ -330,6 +341,12 @@ struct ProjectDetailPage {
           ActionChip({
             chipLabel: '观看演示 ↗',
             onChipTap: () => { this.openDemo(); }
+          })
+        }
+        if (this.project.repoUrl !== undefined && /^https?:\/\//.test(this.project.repoUrl)) {
+          ActionChip({
+            chipLabel: '远程仓库 ↗',
+            onChipTap: () => { this.openRepo(); }
           })
         }
         if (this.project.status === 'SCORING') {
@@ -469,7 +486,7 @@ struct ProjectDetailPage {
                 this.ActionRow()
 
                 if (!this.canRun()) {
-                  Text('该项目类型不支持在线运行（如移动端/桌面应用），请通过项目 README 与演示材料评分。')
+                  Text('本地暂不提供运行容器——Git 项目请通过「远程仓库」在线浏览与运行，并结合项目 README 评分。')
                     .fontSize(13)
                     .fontColor(COLOR.warning)
                     .width('100%')

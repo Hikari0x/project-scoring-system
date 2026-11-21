@@ -23,6 +23,11 @@
         <span class="label">演示材料：</span>
         <a class="link" :href="p.demoUrl" target="_blank" rel="noopener">观看演示 ↗</a>
       </div>
+      <div class="row" v-if="repoLink(p)">
+        <span class="label">远程仓库：</span>
+        <a class="link" :href="repoLink(p)" target="_blank" rel="noopener">前往远程仓库浏览 ↗</a>
+        <span class="text-muted">（在线浏览/云原生运行由远程仓库承担）</span>
+      </div>
       <div class="row">
         <span class="label">沙箱：</span>
         <template v-if="p.runnable">
@@ -44,7 +49,7 @@
           </template>
         </template>
         <span v-else class="text-muted not-runnable">
-          该项目类型不支持在线运行（如移动端/桌面应用）——请结合下方「项目说明」与演示材料评分
+          本地暂不提供运行容器——Git 项目请通过「远程仓库」链接在线浏览与运行，并结合「项目说明」评分
         </span>
       </div>
       <div v-if="p.runnable && p.runStatus === 'RUNNING' && testerOpen[p.id]" class="tester-box">
@@ -198,6 +203,8 @@ const accOf = (p) => Math.max(0, 100 - Math.abs(store.myScoreOf(p.id) - p.F)).to
 // 后端 LocalDateTime 带微秒，页面只展示到分钟（YYYY-MM-DD HH:mm）
 const fmtDeadline = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '')
 const runUrl = (id) => `/api/projects/${id}/run/`
+// Git 导入项目的远程仓库跳转（https 地址才可点；内置项目 builtin:// 不展示）
+const repoLink = (p) => (/^https?:\/\//.test(p.repoUrl || '') ? p.repoUrl : '')
 
 // 输入即钳位到 0~100：min/max 属性只约束步进按钮，手输超界仍放行，这里兜底修正
 function clampInput(values, itemId) {

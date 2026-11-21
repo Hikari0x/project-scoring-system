@@ -4,7 +4,7 @@
 
     <div class="toolbar">
       <button class="btn btn-primary" @click="openImport">添加 Git 项目</button>
-      <span class="text-muted hint">仅教师可添加 Git 项目；教师与学生均可运行沙箱测试</span>
+      <span class="text-muted hint">仅教师可添加 Git 项目；Git 项目在线运行由远程仓库承担，本地仅内置项目提供沙箱</span>
     </div>
 
     <div class="card">
@@ -29,6 +29,7 @@
               <td>
                 {{ p.title }}
                 <span v-if="p.builtin" class="badge">内置</span>
+                <a v-if="repoLink(p)" class="demo-link" :href="repoLink(p)" target="_blank" rel="noopener" title="前往远程仓库">仓库↗</a>
                 <a v-if="p.demoUrl" class="demo-link" :href="p.demoUrl" target="_blank" rel="noopener" title="演示材料">演示↗</a>
               </td>
               <td class="text-muted desc-cell">{{ p.description }}</td>
@@ -457,10 +458,12 @@ function clampInput(form, itemId) {
   if (typeof v !== 'number' || Number.isNaN(v)) return
   form[itemId] = Math.min(100, Math.max(0, v))
 }
-// 有源码（runnable）且已发布的项目才显示"运行测试"；演示项目无源码只作评分样例
+// 有源码（runnable）且已发布的项目才显示"运行测试"；v1.15 起 Git 导入项目 runnable=false（远程仓库在线运行）
 const canRun = (p) =>
   p.runnable !== false &&
   (p.status === 'PENDING' || p.status === 'SCORING' || p.status === 'FINISHED' || p.builtin)
+// Git 导入项目的远程仓库跳转（https 地址才可点；内置项目 builtin:// 不展示）
+const repoLink = (p) => (/^https?:\/\//.test(p.repoUrl || '') ? p.repoUrl : '')
 
 function openImport() {
   importForm.repoUrl = ''

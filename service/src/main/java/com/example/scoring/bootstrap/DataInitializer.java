@@ -1,20 +1,15 @@
 package com.example.scoring.bootstrap;
 
-import com.example.scoring.algorithm.ScoreCalculator;
 import com.example.scoring.domain.Project;
 import com.example.scoring.domain.ProjectStatus;
 import com.example.scoring.domain.ProjectTemplateItem;
 import com.example.scoring.domain.RunStatus;
-import com.example.scoring.domain.Score;
-import com.example.scoring.domain.ScoreItem;
 import com.example.scoring.domain.ScoreTemplate;
 import com.example.scoring.domain.ScoreTemplateItem;
 import com.example.scoring.domain.User;
 import com.example.scoring.domain.UserRole;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
-import com.example.scoring.domain.repository.ScoreItemRepository;
-import com.example.scoring.domain.repository.ScoreRepository;
 import com.example.scoring.domain.repository.ScoreTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreTemplateRepository;
 import com.example.scoring.domain.repository.UserRepository;
@@ -27,11 +22,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.file.Paths;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -40,8 +32,8 @@ import java.util.Map;
  * 2. 预置 5 套评分模板（score_templates 为空时写入）：通用Web/小程序/桌面/算法/静态站。
  * 3. 内置测试项目：文字版交互式图书管理系统（内置源码位于 sandbox-apps/library-system，
  *    未导入同 repoUrl 项目时写入）：已通过内部评测（reviewScore 隐藏），可直接运行测试。
- * 4. 演示数据（app.seed.demo=true 时写入，E2E/单测关闭）：10 位演示学生 demo01~demo10（密码 123456）、
- *    2 个演示项目（1 已结束 + 1 评分中）及配套评分 —— 对应实操手册"至少 3 个项目、10 个用户、若干评分"。
+ * 4. 演示数据（app.seed.demo=true 时写入，E2E/单测关闭）：10 位演示学生 demo01~demo10（密码 123456）。
+ *    v1.15 起不再播种演示项目——项目仅保留内置图书系统，其余由教师导入 Git 仓库评分。
  */
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -59,8 +51,6 @@ public class DataInitializer implements CommandLineRunner {
     private final ScoreTemplateRepository templateRepository;
     private final ScoreTemplateItemRepository templateItemRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
-    private final ScoreRepository scoreRepository;
-    private final ScoreItemRepository scoreItemRepository;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
 
@@ -69,8 +59,6 @@ public class DataInitializer implements CommandLineRunner {
                            ScoreTemplateRepository templateRepository,
                            ScoreTemplateItemRepository templateItemRepository,
                            ProjectTemplateItemRepository projectTemplateItemRepository,
-                           ScoreRepository scoreRepository,
-                           ScoreItemRepository scoreItemRepository,
                            PasswordEncoder passwordEncoder,
                            JdbcTemplate jdbcTemplate) {
         this.userRepository = userRepository;
@@ -78,8 +66,6 @@ public class DataInitializer implements CommandLineRunner {
         this.templateRepository = templateRepository;
         this.templateItemRepository = templateItemRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
-        this.scoreRepository = scoreRepository;
-        this.scoreItemRepository = scoreItemRepository;
         this.passwordEncoder = passwordEncoder;
         this.jdbcTemplate = jdbcTemplate;
     }
@@ -237,25 +223,18 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 演示数据（实操手册"Mock 数据：至少 3 个项目、10 个用户、若干评分"的等价实现）：
-     * - 10 位演示学生 demo01~demo10（密码 123456），可直接登录体验"我的得分/学生得分"；
-     * - 1 个已结束项目（10 人评分，F 已公布）+ 1 个评分中项目（6 人评分，F 实时计算）；
-     * - 连同内置图书项目，项目总数 = 3。
+     * 演示数据：
+     * - 10 位演示学生 demo01~demo10（密码 123456），可直接登录体验打分/我的得分；
+     * - v1.15 起不再播种演示项目——项目只保留内置图书系统一个，其余一律由教师导入
+     *   Git 仓库（在线运行由远程仓库承担，本地只评分）。
      * 幂等：demo01 已存在则跳过；E2E / 集成测试用 app.seed.demo=false 关闭，避免污染断言。
-     * 演示项目不配置源码（runnable=false），前端不显示"运行测试"，只作为评分数据样例。
      */
     private void seedDemoData() {
         if (!demoSeedEnabled || userRepository.findByUsername("demo01").isPresent()) {
             return;
         }
-        User admin = userRepository.findByUsername("lht").orElse(null);
-        ScoreTemplate template = templateRepository.findByName("通用Web").orElse(null);
-        if (admin == null || template == null) {
-            return;
-        }
 
-        // 10 位演示学生（与内置项目共用同一批账号，登录即可看评分数据）
-        List<User> demoUsers = new ArrayList<>();
+        // 10 位演示学生（登录账号，评分数据由真实打分产生）
         for (int i = 1; i <= 10; i++) {
             User u = new User();
             u.setUsername(String.format("demo%02d", i));
@@ -263,101 +242,9 @@ public class DataInitializer implements CommandLineRunner {
             u.setName(String.format("演示学生%02d", i));
             u.setRole(UserRole.STUDENT);
             u.setCreatedAt(LocalDateTime.now().minusDays(20));
-            demoUsers.add(userRepository.save(u));
+            userRepository.save(u);
         }
 
-        // 项目 1：已结束（F 公布，10 人评分）
-        Project finished = demoProject("校园二手交易平台（演示）",
-                "面向校内学生的二手物品交易 Web 应用：商品发布、分类检索、站内留言、订单流转与信誉评价。"
-                        + "教师演示用已结束项目，用于展示 F / u / 排名。",
-                ProjectStatus.FINISHED, template, admin,
-                LocalDateTime.now().minusDays(15), LocalDateTime.now().minusDays(2));
-        seedScores(finished, template, demoUsers, new int[][]{
-                {92, 88, 85, 90, 80},
-                {85, 80, 82, 88, 75},
-                {78, 75, 70, 80, 72},
-                {88, 85, 90, 85, 82},
-                {95, 92, 90, 95, 88},
-                {70, 68, 72, 75, 65},
-                {82, 80, 78, 85, 80},
-                {90, 88, 92, 90, 85},
-                {75, 72, 70, 78, 68},
-                {86, 84, 80, 82, 78},
-        });
-
-        // 项目 2：评分中（6 人已打分，F 实时可见，截止时间 3 天后自动结束）
-        Project scoring = demoProject("在线课程预约系统（演示）",
-                "高校在线课程预约与签到系统：课程发布、名额控制、预约/取消、签到统计与教师端报表。"
-                        + "教师演示用评分中项目，用于展示「提交后实时显示 F」。",
-                ProjectStatus.SCORING, template, admin,
-                LocalDateTime.now().minusDays(10), null);
-        scoring.setScoringDeadline(LocalDateTime.now().plusDays(3));
-        projectRepository.save(scoring);
-        seedScores(scoring, template, demoUsers.subList(0, 6), new int[][]{
-                {82, 80, 80, 85, 80},
-                {85, 82, 80, 84, 78},
-                {78, 76, 80, 80, 75},
-                {88, 85, 82, 86, 80},
-                {80, 78, 75, 82, 76},
-                {84, 80, 78, 80, 78},
-        });
-
-        log.info("初始化演示数据：10 位用户（demo01~demo10 / 123456）+ 2 个演示项目（1 已结束 / 1 评分中）");
-    }
-
-    /** 创建演示项目主记录 + 维度快照（无源码，不可运行）。 */
-    private Project demoProject(String title, String description, ProjectStatus status,
-                                ScoreTemplate template, User admin,
-                                LocalDateTime createdAt, LocalDateTime closedAt) {
-        Project p = new Project();
-        p.setTitle(title);
-        p.setDescription(description);
-        p.setRepoUrl("demo://" + (status == ProjectStatus.FINISHED ? "finished" : "scoring"));
-        p.setStatus(status);
-        p.setPublisher(admin);
-        p.setTemplate(template);
-        p.setReviewScore(90.0);
-        p.setReviewNote("演示项目：教师内部评测已通过（评测分仅教师可见，不计入 F）");
-        p.setSourcePath(null);
-        p.setRunCommand(null);
-        p.setRunStatus(RunStatus.NOT_STARTED);
-        p.setBuiltin(false);
-        p.setCreatedAt(createdAt);
-        p.setClosedAt(closedAt);
-        p = projectRepository.save(p);
-
-        for (ScoreTemplateItem t : templateItemRepository.findByTemplateId(template.getId())) {
-            ProjectTemplateItem item = new ProjectTemplateItem();
-            item.setProject(p);
-            item.setDimensionName(t.getDimensionName());
-            item.setWeight(t.getWeight());
-            projectTemplateItemRepository.save(item);
-        }
-        return p;
-    }
-
-    /** 按项目维度快照批量写入演示评分（总分统一用 ScoreCalculator 计算，保证与接口口径一致）。 */
-    private void seedScores(Project project, ScoreTemplate template, List<User> users, int[][] values) {
-        List<ProjectTemplateItem> dims = projectTemplateItemRepository.findByProjectId(project.getId());
-        for (int i = 0; i < users.size(); i++) {
-            List<ScoreCalculator.DimensionScore> ds = new ArrayList<>();
-            for (int j = 0; j < dims.size(); j++) {
-                ds.add(new ScoreCalculator.DimensionScore(values[i][j], dims.get(j).getWeight()));
-            }
-            Score score = new Score();
-            score.setProject(project);
-            score.setUser(users.get(i));
-            score.setTotalScore(ScoreCalculator.weightedTotal(ds));
-            score.setUpdatedAt(LocalDateTime.now().minusDays(5));
-            Score saved = scoreRepository.save(score);
-
-            for (int j = 0; j < dims.size(); j++) {
-                ScoreItem item = new ScoreItem();
-                item.setScore(saved);
-                item.setProjectTemplateItem(dims.get(j));
-                item.setValue(values[i][j]);
-                scoreItemRepository.save(item);
-            }
-        }
+        log.info("初始化演示数据：10 位用户（demo01~demo10 / 123456）");
     }
 }

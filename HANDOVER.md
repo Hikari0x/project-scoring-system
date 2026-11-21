@@ -1,6 +1,6 @@
 # HANDOVER · 项目交接文档
 
-> 交接快照：**v1.14（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
+> 交接快照：**v1.15（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
 
 ## 1. 这是什么项目
 
@@ -37,11 +37,22 @@ web/Agent.md        Web 前端子项目速览（给 AI 助手/新人）
 
 1. **维度快照**：导入时从模板复制维度+权重固化到项目，后续改模板不影响已发布项目；F 权威算法在 `service/.../algorithm/ScoreCalculator.java`，前端 `web/client/src/lib/score.js` 是对照副本，**改公式两侧同改**。
 2. **F 可见性**：FINISHED 公布冻结；SCORING 教师实时可见、学生仅本人已提交后可见（防照抄）；PENDING 不可见。
-3. **运行环境（Docker，v1.10）**：按技术栈生成 `scoring.Dockerfile` → `docker build`（镜像即缓存）→ `docker run`（`--memory 1g --cpus 1.5`，端口 `127.0.0.1:{port}`）→ 端口池 18000~18100 → `/api/projects/{id}/run/**` 反代（浏览器可无 token 直访，仅 RUNNING 转发）。打分与容器回收解耦。
+3. **运行环境（Docker，v1.10；v1.15 起仅内置项目）**：按技术栈生成 `scoring.Dockerfile` → `docker build`（镜像即缓存）→ `docker run`（`--memory 1g --cpus 1.5`，端口 `127.0.0.1:{port}`）→ 端口池 18000~18100 → `/api/projects/{id}/run/**` 反代（浏览器可无 token 直访，仅 RUNNING 转发）。Git 导入项目 `runnable=false` 不做本地容器，前端跳转远程仓库在线浏览/运行；打分与容器回收解耦。
 4. **技术栈识别（唯一权威 `DockerfileGenerator`）**：package.json / pom.xml / build.gradle / Python（Django·Streamlit·Gradio·自定义入口）/ 静态子目录（dist·build·public·docs·web 含 index.html）/ 根 index.html；导入与构建共用同一份逻辑。识别失败 → `runnable=false` 导入成功（v1.12），仅**空仓库**拒绝导入。
 5. **权限**：后端 `@PreAuthorize` 是唯一权威；前端/移动端拦截只做体验。
 
-## 5. v1.14 刚做完什么（2026-11-21）
+## 5. v1.15 刚做完什么（2026-11-21）
+
+**精简本地运行**——本地只管评分，Git 项目在线运行交给远程仓库（cnb 自带 Linux 容器在线 Web 服务）：
+
+| 项 | 内容 |
+|---|---|
+| 内置项目 | 只保留图书系统一个；`DataInitializer` 移除演示项目播种（10 位演示学生账号保留），存量库 2 个演示项目已删除 |
+| Git 导入 | 不再识别技术栈/生成启动命令：`runCommand=null` → `runnable=false`，本地拒绝启动容器；clone/README/维度快照不变；识别逻辑保留在 `DockerfileGenerator`，恢复仅需改 `ProjectImportService` 一处 |
+| 三端 | Web 学生页「远程仓库 ↗」跳转行 + 教师列表「仓库↗」链接；移动端 `ProjectDetailPage`「远程仓库 ↗」chip；不可运行提示文案同步 |
+| 验证 | mvn 54/54；前端 build + 17/17；移动端 check 无 error + build SUCCESS；详见 `CHANGELOG.md` v1.15 |
+
+## 5.1 v1.14 上一轮（2026-11-21）
 
 **前端红线修复（web/client）**——背景：对照外部 Vue 工程规范体检出三项红线缺陷：全项目 0 处 loading（且初始加载误闪"暂无数据"空状态）、0 处响应式、表单仅 toast 校验；另发现两处 console error 来源（onMounted 未捕获 rejection、favicon 404）。
 
