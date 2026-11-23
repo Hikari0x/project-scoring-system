@@ -5,6 +5,7 @@ import { COLOR } from '../../common/Theme';
 import { LoadGuard, errText, isUnauthorized } from '../../common/PageLoad';
 import { PageHeader } from '../../components/PageHeader';
 import { ListStateView } from '../../components/ListStateView';
+import { contentKey } from '../../common/Format';
 
 /**
  * 学生得分排名（仅教师）：按累计准确度降序，并列时参与项目数多者靠前。
@@ -114,7 +115,7 @@ struct TeacherRankingPage {
                 .backgroundColor(COLOR.card)
                 .borderRadius(12)
               }
-            }, (r: RankingRow) => r.id.toString())
+            }, (r: RankingRow) => contentKey(r))
           }
           .layoutWeight(1)
           .padding({ left: 16, right: 16, bottom: 16 })

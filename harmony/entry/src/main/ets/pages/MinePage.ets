@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
 import { ListStateView } from '../components/ListStateView';
 import { COLOR } from '../common/Theme';
+import { contentKey } from '../common/Format';
 
 /**
  * 我的得分页（学生端）：GET /api/users/me/score。
@@ -189,7 +190,7 @@ struct MinePage {
               ListItem() {
                 this.ScoreRow(row)
               }
-            }, (row: UserProjectRow) => `${row.projectId}-${row.status}`)
+            }, (row: UserProjectRow) => contentKey(row))
           }
           .layoutWeight(1)
           .padding({ left: 16, right: 16, bottom: 16 })

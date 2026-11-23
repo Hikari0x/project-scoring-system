@@ -7,7 +7,7 @@ import { StatusTag } from '../../components/StatusTag';
 import { ActionChip } from '../../components/ActionChip';
 import { ListStateView } from '../../components/ListStateView';
 import { COLOR } from '../../common/Theme';
-import { fmtDateTime, toLocalDateTimeStr } from '../../common/Format';
+import { contentKey, fmtDateTime, toLocalDateTimeStr } from '../../common/Format';
 
 /**
  * 教师工作台（项目管理，全状态可见）。
@@ -401,7 +401,7 @@ struct TeacherWorkbenchPage {
                 ListItem() {
                   this.ProjectCard(item)
                 }
-              }, (item: ProjectView) => item.id.toString())
+              }, (item: ProjectView) => contentKey(item))
             }
             .layoutWeight(1)
             .padding({ left: 16, right: 16, bottom: 16 })

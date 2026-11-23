@@ -4,7 +4,7 @@ import { AuthStore } from '../../store/AuthStore';
 import { RegisterRequest, TeacherAccountView } from '../../model/Types';
 import { USERNAME_MAX, PASSWORD_MIN, PASSWORD_MAX } from '../../common/Constants';
 import { COLOR } from '../../common/Theme';
-import { fmtDateTime } from '../../common/Format';
+import { contentKey, fmtDateTime } from '../../common/Format';
 import { LoadGuard, errText, isUnauthorized } from '../../common/PageLoad';
 import { PageHeader } from '../../components/PageHeader';
 import { ListStateView } from '../../components/ListStateView';
@@ -146,7 +146,7 @@ struct TeacherAccountsPage {
                 .backgroundColor(COLOR.card)
                 .borderRadius(12)
               }
-            }, (t: TeacherAccountView) => t.id.toString())
+            }, (t: TeacherAccountView) => contentKey(t))
           }
           .layoutWeight(1)
           .padding({ left: 16, right: 16, bottom: 12 })

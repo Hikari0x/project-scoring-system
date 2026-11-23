@@ -6,6 +6,7 @@ import { ProjectRouteParams, ProjectView } from '../model/Types';
 import { StatusTag } from '../components/StatusTag';
 import { ListStateView } from '../components/ListStateView';
 import { COLOR } from '../common/Theme';
+import { contentKey } from '../common/Format';
 
 /**
  * 项目测试列表（学生视角，仅已发布项目）。
@@ -132,7 +133,7 @@ struct ProjectListPage {
               ListItem() {
                 this.ProjectCard(item)
               }
-            }, (item: ProjectView) => item.id.toString())
+            }, (item: ProjectView) => contentKey(item))
           }
           .layoutWeight(1)
           .padding({ left: 16, right: 16, bottom: 16 })

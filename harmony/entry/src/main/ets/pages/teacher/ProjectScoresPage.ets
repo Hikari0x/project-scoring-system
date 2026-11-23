@@ -2,7 +2,7 @@ import { ApiService } from '../../service/ApiService';
 import { AuthStore } from '../../store/AuthStore';
 import { AdminScoreItem, ProjectRouteParams, ProjectView, ScoreView } from '../../model/Types';
 import { COLOR } from '../../common/Theme';
-import { fmtDateTime } from '../../common/Format';
+import { contentKey, fmtDateTime } from '../../common/Format';
 import { LoadGuard, errText, isUnauthorized } from '../../common/PageLoad';
 import { PageHeader } from '../../components/PageHeader';
 import { ListStateView } from '../../components/ListStateView';
@@ -153,7 +153,7 @@ struct ProjectScoresPage {
                     .backgroundColor(COLOR.card)
                     .borderRadius(12)
                   }
-                }, (s: ScoreView) => `${s.projectId}-${s.userId}`)
+                }, (s: ScoreView) => contentKey(s))
               }
               .layoutWeight(1)
               .padding({ left: 16, right: 16, bottom: 16 })
