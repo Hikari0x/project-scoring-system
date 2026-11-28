@@ -2,6 +2,45 @@
 
 版本约定：每轮迭代递增版本号（v1.0 → v1.1 → v1.2…），本文件按时间倒序排列。
 
+## v1.21 · 浏览器冒烟与后端覆盖率达标：九项门禁只剩 Docker 相关 FAIL（2026-11-28）
+
+> 本轮不动业务功能，专注把 v1.19 建立的门禁从「写在文档里」变成「真能跑且达标」。两个目标：解锁门禁 8（console error）、后端覆盖率补到 70%。
+
+| 项 | 内容 |
+|---|---|
+| 门禁 8 | 新增 `web/test/browser-smoke.mjs`（puppeteer-core 驱动本机 Chrome，不下载 Chromium）+ `scripts/browser-smoke-run.sh`（准备 fixture → 同进程起后端 → 遍历 → trap 清理）。真实登录教师 4 页 + 学生 2 页，`console error = 0`、`pageerror = 0` |
+| 覆盖率 | 后端 JaCoCo 行覆盖率 **56.2% → 70.8%**（1118/1579）。新增 5 个测试类：`GlobalExceptionHandlerTest` / `TemplateServiceTest` / `ProjectImportServiceFlowTest`（真实本地 git clone）/ `ProjectServiceEdgeTest`（含 F 可见性红线）/ `SandboxSupportTest`（真实 ServerSocket + Mockito） |
+| 硬门槛 | 新增 `scripts/coverage-check.sh`（`COVERAGE_MIN` 可覆盖），并入门禁 1（后端测试 + 覆盖率 ≥70%）与 cnb push 流水线 |
+| 诚实边界 | 剩余 29.2% 未覆盖集中在 `RunEnvService.doStart` / `RunProxyController.proxy` / `DockerContainerRunner.*`——需真实 Docker，mock 违反「禁止 mock」红线，E2E 已在真实环境覆盖 |
+| 验证 | 完整门禁 **8 PASS / 1 FAIL / 0 缺口**；唯一 FAIL 是本地 Docker 未启动导致 E2E 6 项沙箱链路失败，CI 已配 `services: - docker` |
+
+> 坑：学生页必须用**全新 page**（原 page 残留教师 token 导致跳回 login 并产生 3 条 401 error）；后端必须同进程子进程，否则命令结束后失联。JaCoCo 报告会被 `-Dtest=X` 单类运行覆盖，判断真实覆盖率必须 `mvn clean test` 全量。
+
+## v1.20 · ohosTest 与三端一致性：门禁 3/4 从 SKIP 转真跑（2026-11-28）
+
+> 关键判断：鸿蒙端**不算 F/u**（后端算完下发），它不是第四份算法实现。因此「三端一致性」的正确形态是「同一份 API 响应在三端解析/展示口径一致」，按职责分三层，而不是让三端各算一遍比数。
+
+| 项 | 内容 |
+|---|---|
+| 设备级 | 新建 `harmony/entry/src/ohosTest/`（Hypium）：`Format.test.ets`（parseScoreInput 8 边界 / fHintOf 5 状态 / fmtScore 4 值 / 时间格式化）、`StatusTag.test.ets`（10 状态标签）、`List.test.ets` 入口；补 `harmony/.npmrc`（`hvigorw` 强制要求，缺失会静默退出） |
+| 生产重构 | 两页重复的私有 `fHint()` 抽为 `Format.ets` 的共享纯函数 `fHintOf` / `fmtScore`，列表页 + 详情页共用；`StatusTag.ets` 导出 `statusMeta` 供测试 |
+| 单一事实源 | `ProjectScore_test/fixtures/consistency-vectors.json`（8 算法向量 + 4 展示用例 + 10 状态标签 + 8 输入边界）+ `scripts/consistency-check.mjs`（40 项，CI 无 DevEco SDK 可跑） |
+| 门禁 | 门禁 4 直跑一致性校验；门禁 3 有 `devecocli` 跑设备级、无 SDK 回退静态校验并如实标注「设备级需在 DevEco 跑」，不冒充设备测试通过 |
+| 文档同步 | 鸿蒙功能状态修正：`README.md` / `docs/01-需求文档.md` 三处「规划中 / 最后开发 / 仅学生登录」改为「学生 5 页 + 教师 6 页已实现」，消除文档落后代码的误导 |
+
+## v1.19 · 测试体系工程化：AGENTS.md + CI + 九项门禁（2026-11-28）
+
+> 对标外部教学手册的结论：**其业务架构落后本项目一代**（FastAPI + mock 数据层 + 简单平均 F），唯一领先的是测试自动化体系。因此只采纳测试体系，功能架构不动。
+
+| 项 | 内容 |
+|---|---|
+| AGENTS.md | 逆向生成根目录 `AGENTS.md`（9 节：风险分级 / 按需路由 / 精确命令 / 硬约束 / 核心机制 / 代码规范 / 验证 / 禁区 / 提交约定），按官方规范审核并修正 3 处事实错误 |
+| 测试资产 | 新建 `ProjectScore_test/`（八类用例目录 + docs/Reviews/Reports/learned）、`ProjectScore_test/README.md`（编号规范 / 用例模板 / 九项门禁 / 红线映射 / 禁止 mock / 缺陷闭环）、`docs/07-测试体系对标与优化决策.md`（含「哪些没采纳、为什么」） |
+| CI | 项目托管在 cnb.cool（非 GitHub），新建 `.cnb.yml`：main PR 跑快速门禁、main push 跑完整门禁（覆盖率 + Docker E2E）；Java 锁 `maven:3.9-eclipse-temurin-21`（本地默认 25 会让 JaCoCo 插桩失败） |
+| 门禁 | 新建 `scripts/gate-check.sh`，九项门禁统一入口，输出 PASS / FAIL / SKIP，`--quick` 跳 E2E；本地与 CI 共用 |
+| E2E 可移植性 | `e2e-reset.sh` 去掉 macOS 硬编码 `JAVA_HOME` / `lsof`；新增 `server/scripts/e2e-run.sh`（同进程启动 + trap 清理，解决后台进程失联）；修正过时断言（v1.15 起 Git 导入 `runnable=false`，不再断言 `http.server`） |
+| 覆盖率接入 | 后端 JaCoCo 0.8.13、前端 Node 原生 `--experimental-test-coverage`（零新依赖，score.js 100%） |
+
 ## v1.18 · 移动端列表刷新修复：ForEach 固定 id 键导致内容更新后界面不刷新（2026-11-23）
 
 > 现象：导入 Git 项目完成内部评测（≥60 → PENDING）后，教师工作台卡片仍显示「内部评测」操作，未刷新为「开启评分」，下拉刷新亦无效。根因：列表 `ForEach` 用固定 `item.id` 作键值，刷新后数据内容已变但键未变，ArkUI 复用旧组件不重渲染（对应官方 FAQ「更改数据源时界面不刷新」同类问题）。

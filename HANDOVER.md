@@ -1,6 +1,6 @@
 # HANDOVER · 项目交接文档
 
-> 交接快照：**v1.17（2026-11-21）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
+> 交接快照：**v1.21（2026-11-28）**。本文档面向接手人，给出「这是什么 → 怎么跑起来 → 代码在哪 → 刚做完什么 → 接下来做什么」的最短路径；细节以 `docs/` 各文档为权威，本文档只做导览与快照。
 
 ## 1. 这是什么项目
 
@@ -19,7 +19,11 @@ harmony/           鸿蒙 ArkTS 移动端（学生评委端 + 教师轻管理端
 sandbox-apps/      内置示例项目 library-system（独立 Maven 工程，被沙箱启动，不参与主构建）
 docs/              权威文档：00-架构 / 01-需求 / 03-部署 / 05-运维 / server(01-开发 02-API 06-高并发) / web / harmony
 CHANGELOG.md       版本变更记录（倒序，每轮迭代一节）
-web/Agent.md       Web 前端子项目速览（给 AI 助手/新人）
+AGENTS.md          给编码 Agent 的仓库约定（事实锚点 v1.21；与本文/docs 冲突时以 AGENTS.md + docs + CHANGELOG 为准）
+ProjectScore_test/ 测试资产中心（用例编号 / 红线映射 / 九项门禁 / 单一事实源 fixture / learned 踩坑沉淀）
+scripts/           统一门禁与校验脚本（gate-check.sh / coverage-check.sh / consistency-check.mjs / browser-smoke-run.sh）
+.cnb.yml           cnb.cool 流水线（main PR 快速门禁 / push 完整门禁）
+web/Agent.md       Web 前端子项目速览（v1.8 旧版，仅作参考，勿当权威）
 ```
 
 ## 3. 怎么跑起来（本地开发）
@@ -31,7 +35,9 @@ web/Agent.md       Web 前端子项目速览（给 AI 助手/新人）
 | ③ 前端 | `cd web && npm i && npm run dev` | Vite 代理 `/api` → 8180 |
 | ④ 登录 | 教师 `lht/123456`；学生 `demo01~demo10/123456` | 注册接口开放 |
 
-测试：后端 `cd server && mvn test`（v1.13：**54/54**）；前端 `npm run test:score`（纯函数）+ `npm run build`。
+测试：后端 `cd server && mvn test`（Java 21；JaCoCo 覆盖率 **70.8%**）；前端 `npm run test:score`（纯函数）+ `npm run build`；鸿蒙设备级用 DevEco 打开 `harmony/entry/src/ohosTest` 右键 Run（CI 无 SDK，回退静态校验）。
+
+**一键门禁**：`bash scripts/gate-check.sh`（九项，完整模式）；`bash scripts/gate-check.sh --quick`（跳 E2E / 浏览器）。当前基线：**8 PASS / 1 FAIL（本地 Docker 未启）/ 0 缺口**；起 Docker 后 E2E 应全绿。
 
 ## 4. 核心机制速记（5 条）
 
@@ -41,7 +47,25 @@ web/Agent.md       Web 前端子项目速览（给 AI 助手/新人）
 4. **技术栈识别（唯一权威 `DockerfileGenerator`）**：package.json / pom.xml / build.gradle / Python（Django·Streamlit·Gradio·自定义入口）/ 静态子目录（dist·build·public·docs·web 含 index.html）/ 根 index.html；导入与构建共用同一份逻辑。识别失败 → `runnable=false` 导入成功（v1.12），仅**空仓库**拒绝导入。
 5. **权限**：后端 `@PreAuthorize` 是唯一权威；前端/移动端拦截只做体验。
 
-## 5. v1.17 刚做完什么（2026-11-21）
+## 5. v1.21 刚做完什么（2026-11-28）
+
+**质量门禁从「写在文档里」变成「真能跑且达标」**——不动业务功能，专注补工程化：
+
+| 项 | 内容 |
+|---|---|
+| 门禁 8 | `web/test/browser-smoke.mjs`（puppeteer-core 驱动本机 Chrome）+ `scripts/browser-smoke-run.sh`。真实登录遍历教师 4 页 + 学生 2 页，`console error = 0` / `pageerror = 0`。CI 无 Java+Chrome 只校验脚本语法与依赖锁定，真跑以本地为准 |
+| 覆盖率 | 后端 56.2% → **70.8%**（1118/1579），新增 5 个测试类（异常处理器 / 模板 / 导入流程真实 git clone / 项目边界含 F 可见性 / 沙箱支撑）；`scripts/coverage-check.sh` 并入门禁 1 与 CI |
+| 门禁现状 | **8 PASS / 1 FAIL（本地 Docker 未启的 E2E）/ 0 缺口**。剩余 29.2% 未覆盖是 Docker 沙箱链路，禁止 mock，E2E 已在真实环境覆盖 |
+
+## 5.1 v1.20 上一轮（2026-11-28）
+
+**ohosTest + 三端一致性**——鸿蒙端不算 F/u（后端下发），一致性是「同一响应三端解析/展示口径一致」，按职责分三层：算法层（Web/后端）/ 展示口径层（fixture + Node 校验，CI 可跑）/ 设备级层（Hypium）。新建 `harmony/entry/src/ohosTest/`（覆盖 Format 纯函数 + 状态标签）；抽出 `Format.fHintOf`/`fmtScore` 共享纯函数消除两页重复；建立 `ProjectScore_test/fixtures/consistency-vectors.json` 单一事实源 + `scripts/consistency-check.mjs`（40 项）。门禁 3/4 从 SKIP 转 PASS。详见 `CHANGELOG.md` v1.20。
+
+## 5.1 v1.19 上一轮（2026-11-28）
+
+**测试体系工程化**——对标教学手册后只采纳测试体系（其业务架构落后本项目一代）。逆向生成 `AGENTS.md`；新建 `ProjectScore_test/` 测试资产中心与 `docs/07-测试体系对标与优化决策.md`；接入 cnb.cool `.cnb.yml` + `scripts/gate-check.sh` 九项门禁；`e2e-run.sh` 一站式解决后台进程失联；`e2e-reset.sh` 去 macOS 硬编码。详见 `CHANGELOG.md` v1.19。
+
+## 5.1 v1.17 上一轮（2026-11-21）
 
 **项目初始结构规范化**——工程目录 `web` / `server` / `harmony`，文档目录 `docs/web` / `docs/server` / `docs/harmony`：
 
@@ -92,15 +116,19 @@ web/Agent.md       Web 前端子项目速览（给 AI 助手/新人）
 - **后端重启使 JWT 失效**（未设 `APP_JWT_SECRET`），重启后需重新登录；生产部署建议设该环境变量。
 - **WebSocket 未透传**：沙箱代理仅 HTTP(S)。
 - **headless 浏览器测试坑**：Chromium headless 在模拟 viewport 缩小后会静默丢弃 CDP 鼠标输入（放大正常、缩小 0 送达）；自动化测试须每个视口独立开新页且 viewport 先于导航设置。
-- 移动端 `ohosTest` 单测未建；`assembleHap` 出包需在 DevEco Studio 内完成（命令行受 all-in-one SDK 目录布局限制）。
+- 鸿蒙 `ohosTest` 已建（v1.20，Hypium 设备级用例），但 CI 云端无 DevEco SDK，设备级需在本地 DevEco / 模拟器执行，CI 回退静态一致性校验（40 项）；`assembleHap` 出包需在 DevEco Studio 内完成。
+- **Java 版本**：项目声明 Java 21，本地默认 Java 25 会让 JaCoCo 插桩失败（`Unsupported class file major version`）；CI 锁 `maven:3.9-eclipse-temurin-21`。
+- **E2E / 浏览器冒烟的后端必须同进程子进程**：`nohup ... &` 起的进程跨 shell 调用会失联，用 `e2e-run.sh` / `browser-smoke-run.sh` 一站式跑。
+- E2E 与浏览器冒烟会写 `server/data/scoring-e2e.mv.db`（已 gitignore），不动主库；若主库被误改，用 `git checkout -- server/data/scoring.mv.db` 恢复。
 
 ## 7. 接下来可以做什么（按优先级）
 
-1. **v1.9 多类型项目支持**（设计已写，未实现）：体验通道（SANDBOX/ARTIFACT/MEDIA/CODE/TERMINAL）+ 体验凭证（防「只看简介打分」）——`docs/01-需求文档.md` §4.5、`docs/server/01-开发文档.md` §14。v1.13 已完成评估：P0（通道+凭证两表与提交二次校验）约一轮，`SANDBOX_OPEN` 埋点建议前端登录态方案。
-2. **沙箱代理 WebSocket 透传**（在线 IDE 类项目需要）。
-3. **移动端收尾**：`ohosTest` 单测（hypium）、README Markdown 渲染、Web 内嵌加载进度与错误兜底。
-4. **前端 TS 化 / api 分域 / kebab-case 命名**（规范差异，非红线，优先级低）。
-5. **高并发演进**：`docs/server/06-高并发演进方案.md`（K8s 进阶保留）。
+1. **本地起 Docker 跑一次完整门禁**：`colima start` 后 `bash scripts/gate-check.sh`，把当前唯一 FAIL 的 E2E（6 项沙箱链路）转绿，达成九项全绿。
+2. **v1.9 多类型项目支持**（设计已写，未实现）：体验通道（SANDBOX/ARTIFACT/MEDIA/CODE/TERMINAL）+ 体验凭证（防「只看简介打分」）——`docs/01-需求文档.md` §4.5、`docs/server/01-开发文档.md` §14。v1.13 已完成评估：P0（通道+凭证两表与提交二次校验）约一轮，`SANDBOX_OPEN` 埋点建议前端登录态方案。
+3. **沙箱代理 WebSocket 透传**（在线 IDE 类项目需要）。
+4. **单元测试设备级执行**：`ohosTest` 用例已写好，需在本地 DevEco / 模拟器右键 Run 真跑一次（CI 只能静态回退）；README Markdown 渲染、Web 内嵌加载进度与错误兜底仍可优化。
+5. **前端 TS 化 / api 分域 / kebab-case 命名**（规范差异，非红线，优先级低）。
+6. **高并发演进**：`docs/server/06-高并发演进方案.md`（K8s 进阶保留）。
 
 ## 8. 交接确认清单
 

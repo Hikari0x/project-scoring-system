@@ -1,0 +1,120 @@
+{
+  "_comment": "三端一致性单一事实源。Web(score.js) 与 后端(ScoreCalculator) 直接算；鸿蒙端只展示后端下发的 F/u，故对鸿蒙断言的是展示口径（toFixed(1) / 状态提示 / 0~100 输入）。新增向量必须三端同改。",
+  "version": 1,
+  "vectors": [
+    {
+      "id": "TC-CONS-ALG-001",
+      "name": "五维加权总分示例",
+      "items": [
+        { "value": 90, "weight": 30 },
+        { "value": 80, "weight": 20 },
+        { "value": 70, "weight": 20 },
+        { "value": 85, "weight": 15 },
+        { "value": 75, "weight": 15 }
+      ],
+      "expectedS": 81.0
+    },
+    {
+      "id": "TC-CONS-ALG-002",
+      "name": "四舍五入边界 91.2",
+      "items": [
+        { "value": 90, "weight": 30 },
+        { "value": 91, "weight": 20 },
+        { "value": 92, "weight": 50 }
+      ],
+      "expectedS": 91.2
+    },
+    {
+      "id": "TC-CONS-ALG-003",
+      "name": "五条评分平均 F",
+      "scores": [85, 90, 80, 88, 87],
+      "expectedF": 86.0
+    },
+    {
+      "id": "TC-CONS-ALG-004",
+      "name": "浮点误差稳健：0.1 与 0.2 平均 0.15 → 0.2（非 0.3，注意是平均不是求和）",
+      "scores": [0.1, 0.2],
+      "expectedF": 0.2
+    },
+    {
+      "id": "TC-CONS-ALG-005",
+      "name": "u 偏离取 1 位小数",
+      "myScore": 85,
+      "f": 86.0,
+      "expectedU": 99.0
+    },
+    {
+      "id": "TC-CONS-ALG-006",
+      "name": "u 下限保护不为负",
+      "myScore": 0,
+      "f": 101,
+      "expectedU": 0
+    },
+    {
+      "id": "TC-CONS-ALG-007",
+      "name": "累计准确度均值",
+      "uList": [99, 97],
+      "expectedCumulativeU": 98.0
+    },
+    {
+      "id": "TC-CONS-ALG-008",
+      "name": "空评分 F 为 null 不出现 NaN",
+      "scores": [],
+      "expectedF": null
+    }
+  ],
+  "display": [
+    {
+      "id": "TC-CONS-DISP-001",
+      "name": "SCORING 无 F 提示",
+      "status": "SCORING",
+      "F": null,
+      "expectedHint": "（评分中，提交打分后可查看实时 F）"
+    },
+    {
+      "id": "TC-CONS-DISP-002",
+      "name": "SCORING 有 F 提示",
+      "status": "SCORING",
+      "F": 86.04,
+      "expectedHint": "（评分中，实时更新）",
+      "expectedDisplay": "86.0"
+    },
+    {
+      "id": "TC-CONS-DISP-003",
+      "name": "PENDING 提示",
+      "status": "PENDING",
+      "F": null,
+      "expectedHint": "（待开启评分）"
+    },
+    {
+      "id": "TC-CONS-DISP-004",
+      "name": "FINISHED 提示",
+      "status": "FINISHED",
+      "F": 90,
+      "expectedHint": "（评分已结束，数值已冻结）",
+      "expectedDisplay": "90.0"
+    }
+  ],
+  "statusLabels": {
+    "IMPORTED": "已导入",
+    "IN_REVIEW": "评测中",
+    "PENDING": "待评分",
+    "SCORING": "评分中",
+    "FINISHED": "已结束",
+    "NOT_STARTED": "未运行",
+    "STARTING": "启动中",
+    "RUNNING": "运行中",
+    "STOPPED": "已回收",
+    "FAILED": "启动失败"
+  },
+  "scoreInput": [
+    { "input": "0", "expected": 0 },
+    { "input": "100", "expected": 100 },
+    { "input": " 85 ", "expected": 85 },
+    { "input": "101", "expected": -1 },
+    { "input": "-1", "expected": -1 },
+    { "input": "3.5", "expected": -1 },
+    { "input": "", "expected": -1 },
+    { "input": "abc", "expected": -1 }
+  ]
+}

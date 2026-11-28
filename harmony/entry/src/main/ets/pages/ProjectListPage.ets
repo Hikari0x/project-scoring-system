@@ -6,7 +6,7 @@ import { ProjectRouteParams, ProjectView } from '../model/Types';
 import { StatusTag } from '../components/StatusTag';
 import { ListStateView } from '../components/ListStateView';
 import { COLOR } from '../common/Theme';
-import { contentKey } from '../common/Format';
+import { contentKey, fHintOf, fmtScore } from '../common/Format';
 
 /**
  * 项目测试列表（学生视角，仅已发布项目）。
@@ -77,15 +77,9 @@ struct ProjectListPage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/ProjectDetailPage', params: params });
   }
 
-  /** F 后状态提示，与 Web Score.vue 的 fHint 对齐 */
+  /** F 后状态提示：复用 Format.fHintOf（与 Web Score.vue 同源，ohosTest 可测） */
   private fHint(item: ProjectView): string {
-    if (item.status === 'PENDING') {
-      return '（待开启评分）';
-    }
-    if (item.status === 'FINISHED') {
-      return '（评分已结束，数值已冻结）';
-    }
-    return item.F === undefined ? '（评分中，提交打分后可查看实时 F）' : '（评分中，实时更新）';
+    return fHintOf(item.status, item.F !== undefined);
   }
 
   /** 截止时间格式化：后端 LocalDateTime 带微秒，只展示到分钟（YYYY-MM-DD HH:mm） */
@@ -170,7 +164,7 @@ struct ProjectListPage {
         Text('项目最终成绩 F：')
           .fontSize(14)
           .fontColor(COLOR.textLight)
-        Text(item.F === undefined ? '—' : item.F.toFixed(1))
+        Text(fmtScore(item.F))
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor(COLOR.primary)

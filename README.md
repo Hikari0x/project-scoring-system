@@ -9,7 +9,7 @@ project-scoring-system/
 ├── web/            # 前端（Vue 3 + Vite，端口 5173）
 ├── server/        # 后端（Spring Boot + H2，端口 8180）
 ├── sandbox-apps/   # 内置示例项目源码（独立 Maven 工程，被沙箱启动，不参与后端构建）
-├── harmony/         # 移动端（鸿蒙 ArkTS，规划中，最后开发）
+├── harmony/         # 移动端（鸿蒙 ArkTS，学生评委端 + 教师轻管理端，11 页已实现，见 harmony/README.md）
 └── docs/           # 文档（三端统一管理）
 ```
 
@@ -18,7 +18,9 @@ project-scoring-system/
 | 文档 | 内容 |
 |---|---|
 | [docs/01-需求文档.md](docs/01-需求文档.md) | **三端共用需求**：产品概述、账号体系、功能需求、移动端需求、Git 导入与沙箱、**多类型项目支持（v1.9 设计：体验通道/体验凭证，§4.5）**、评分明细与权重、数据字典、算法、验收清单 |
-| [HANDOVER.md](HANDOVER.md) | **项目交接文档**（接手人第一入口）：是什么/怎么跑/核心机制/v1.12 快照/已知坑/下一步 |
+| [HANDOVER.md](HANDOVER.md) | **项目交接文档**（接手人第一入口）：是什么/怎么跑/核心机制/v1.21 快照/已知坑/下一步 |
+| [AGENTS.md](AGENTS.md) | **给编码 Agent 的仓库约定**：目录风险分级、按需文件路由、精确命令、7 条硬约束、禁区、验证要求（事实锚点 v1.21） |
+| [ProjectScore_test/README.md](ProjectScore_test/README.md) | **测试资产中心**：用例编号、九项质量门禁、红线→P0 映射、禁止 mock、单一事实源 fixture、learned 踩坑沉淀 |
 | [docs/00-系统架构设计.md](docs/00-系统架构设计.md) | 现状单机架构与目标集群拓扑、容量推演、ADR、架构风险登记册 |
 | [docs/03-部署与公网发布.md](docs/03-部署与公网发布.md) | 成品发布规划：轻量云 + 端口转发 + Nginx 反代三端 + 成本与风险 |
 | [docs/05-运维手册.md](docs/05-运维手册.md) | 监控指标、告警分级、故障处置 SOP、备份恢复、发布回滚、JWT 轮换 |
@@ -66,4 +68,6 @@ npm run dev                  # /api 代理到 http://localhost:8180
 
 ## 版本约定
 
-每轮迭代递增版本号（v1.0 → v1.1 → v1.2…）。需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 CHANGELOG。
+每轮迭代递增版本号（v1.0 → v1.1 → v1.2…）。**当前版本 v1.21（2026-11-28）**。需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 CHANGELOG；每轮收尾同步 `AGENTS.md` 事实锚点与 `HANDOVER.md` 快照，避免文档落后代码。
+
+质量门禁：`bash scripts/gate-check.sh`（九项统一入口）；CI 配置见 [.cnb.yml](.cnb.yml)（cnb.cool，main PR 快速门禁 / push 完整门禁）。

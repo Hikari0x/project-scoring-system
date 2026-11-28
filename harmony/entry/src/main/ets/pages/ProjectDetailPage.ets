@@ -10,7 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
 import { ActionChip } from '../components/ActionChip';
 import { COLOR } from '../common/Theme';
-import { fmtDateTime } from '../common/Format';
+import { fmtDateTime, fHintOf, fmtScore } from '../common/Format';
 
 /**
  * 项目详情页（学生端）。
@@ -215,19 +215,10 @@ struct ProjectDetailPage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/ScorePage', params: params });
   }
 
-  /** F 后状态提示，与项目列表 / Web 端对齐 */
+  /** F 后状态提示：复用 Format.fHintOf（与列表页 / Web 端同源） */
   private fHint(): string {
     const p = this.project;
-    if (!p) {
-      return '';
-    }
-    if (p.status === 'PENDING') {
-      return '（待开启评分）';
-    }
-    if (p.status === 'FINISHED') {
-      return '（评分已结束，数值已冻结）';
-    }
-    return p.F === undefined ? '（评分中，提交打分后可查看实时 F）' : '（评分中，实时更新）';
+    return p ? fHintOf(p.status, p.F !== undefined) : '';
   }
 
   private portText(): string {
@@ -252,7 +243,7 @@ struct ProjectDetailPage {
           Text('项目最终成绩 F：')
             .fontSize(14)
             .fontColor(COLOR.textLight)
-          Text(this.project.F === undefined ? '—' : this.project.F.toFixed(1))
+          Text(fmtScore(this.project.F))
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(COLOR.primary)

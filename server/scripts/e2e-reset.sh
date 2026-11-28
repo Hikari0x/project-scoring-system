@@ -1,14 +1,44 @@
 #!/usr/bin/env bash
-# e2e-reset.sh —— 重置 8181 测试实例：杀掉旧进程、清空测试库与沙箱数据、重建 fixture 静态站、重启后端。
-# 用法：bash scripts/e2e-reset.sh [port]   （默认 8181，仅用于本地 E2E，不影响用户 8180 实例）
+# e2e-reset.sh —— 重置 8181 测试实例：停旧进程、清空测试库与沙箱数据、重建 fixture 静态站、重启后端。
+# 用法：bash scripts/e2e-reset.sh [port]   （默认 8181，仅用于测试，不影响用户 8180 实例）
+# 环境要求：Java 21 在 PATH（CI 用 Java 镜像）、jar 已构建（mvn package）、curl、git。
+#   macOS 本地若 java 不在 PATH，可显式传 JAVA_HOME：
+#   JAVA_HOME=/opt/homebrew/opt/openjdk@21 bash scripts/e2e-reset.sh 8181
 set -euo pipefail
 PORT="${1:-8181}"
 SERVICE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-JAVA_HOME_21="/opt/homebrew/Cellar/openjdk@21/21.0.13.0.3/libexec/openjdk.jdk/Contents/Home"
+
+# 跨平台解析 Java：优先使用传入的 JAVA_HOME，否则用 PATH 中的 java
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVA_BIN="$JAVA_HOME/bin/java"
+elif command -v java >/dev/null 2>&1; then
+  JAVA_BIN="$(command -v java)"
+else
+  echo "[reset] ERROR: java not found in PATH and JAVA_HOME not set" >&2
+  exit 1
+fi
+
+# 动态解析 jar 路径，避免写死版本号
+JAR="$(ls -1 "$SERVICE_DIR"/target/project-scoring-system-service-*.jar 2>/dev/null | grep -v '/original-' | head -1 || true)"
+if [ -z "$JAR" ]; then
+  echo "[reset] ERROR: no built jar in target/, run 'mvn package -DskipTests' first" >&2
+  exit 1
+fi
+
+echo "[reset] use java: $JAVA_BIN"
+echo "[reset] use jar:  $JAR"
 
 echo "[reset] kill port $PORT ..."
-for pid in $(lsof -ti:"$PORT" 2>/dev/null || true); do kill -9 "$pid" 2>/dev/null || true; done
-sleep 1
+# 跨平台端口检测：优先 lsof（macOS），其次 fuser（Linux），最后 pkill 兜底
+if command -v lsof >/dev/null 2>&1; then
+  PIDS="$(lsof -ti:"$PORT" 2>/dev/null || true)"
+elif command -v fuser >/dev/null 2>&1; then
+  PIDS="$(fuser "$PORT"/tcp 2>/dev/null || true)"
+else
+  PIDS=""
+fi
+for pid in $PIDS; do kill -9 "$pid" 2>/dev/null || true; done
+[ -n "$PIDS" ] && sleep 1
 
 # 清理 E2E 遗留容器（SIGKILL 评分实例不会触发 @PreDestroy，容器不会自行退出）。
 # E2E 实例的容器/镜像统一用 scoring-e2e-p 前缀（启动参数 --app.run.container-prefix），
@@ -35,9 +65,17 @@ git add index.html
 git -c user.email=e2e@test -c user.name=e2e commit -qm init 2>/dev/null || true
 
 cd "$SERVICE_DIR"
-export JAVA_HOME="$JAVA_HOME_21"
+
+# PREPARE_ONLY=1：只做清理与 fixture 准备，不启动后端（供 e2e-run.sh 同进程启动用）
+if [ "${PREPARE_ONLY:-0}" = "1" ]; then
+  echo "[reset] PREPARE_ONLY=1, skip backend start"
+  exit 0
+fi
+
 echo "[reset] start backend on :$PORT ..."
-nohup "$JAVA_HOME/bin/java" -jar target/project-scoring-system-service-1.0.0.jar \
+# E2E 固定密钥（仅测试用，≥32 字节）；与生产同源走 APP_JWT_SECRET 环境变量
+export APP_JWT_SECRET="${E2E_JWT_SECRET:-ci-e2e-fixed-secret-for-tests-only-32bytes}"
+nohup "$JAVA_BIN" -jar "$JAR" \
   --server.port="$PORT" \
   --spring.datasource.url="jdbc:h2:file:./data/scoring-e2e" \
   --app.run.data-dir=./data/projects-e2e \
@@ -45,7 +83,7 @@ nohup "$JAVA_HOME/bin/java" -jar target/project-scoring-system-service-1.0.0.jar
   --app.seed.demo=false \
   > data/e2e-server.log 2>&1 &
 
-# 就绪判定必须等“管理员已落库”：应用 started 与 DataInitializer 建号之间有短暂窗口，
+# 就绪判定必须等"管理员已落库"：应用 started 与 DataInitializer 建号之间有短暂窗口，
 # 若只探端口/参数校验（400/401），后续用例会撞上 401。
 for i in $(seq 1 60); do
   sleep 1
@@ -57,4 +95,5 @@ for i in $(seq 1 60); do
   fi
 done
 echo "[reset] backend NOT ready in 60s (admin login still not 200); check data/e2e-server.log" >&2
+tail -50 data/e2e-server.log >&2 || true
 exit 1

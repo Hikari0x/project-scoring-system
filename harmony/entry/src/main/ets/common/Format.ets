@@ -37,3 +37,23 @@ export function parseScoreInput(v: string): number {
   const n: number = Number(t);
   return n > 100 ? -1 : n;
 }
+
+/**
+ * 项目 F 状态提示文案——与 Web 端 Score.vue 的 fHint 逐字对齐。
+ * 抽为纯函数供列表页/详情页共用，也让 ohosTest 可在无 UI 上下文时断言。
+ * hasF：后端是否已下发 F（学生端 SCORING 阶段未提交时为 false）。
+ */
+export function fHintOf(status: string, hasF: boolean): string {
+  if (status === 'PENDING') {
+    return '（待开启评分）';
+  }
+  if (status === 'FINISHED') {
+    return '（评分已结束，数值已冻结）';
+  }
+  return hasF ? '（评分中，实时更新）' : '（评分中，提交打分后可查看实时 F）';
+}
+
+/** F / u / 分值统一展示：null/undefined → '—'，否则保留 1 位小数（与 Web toFixed(1) 对齐） */
+export function fmtScore(v?: number | null): string {
+  return v === undefined || v === null ? '—' : v.toFixed(1);
+}

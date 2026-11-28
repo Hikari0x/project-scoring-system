@@ -92,7 +92,8 @@ code=$(req "$TEACHER" POST /api/teacher/projects/import \
 check "导入 200" "$code" "200"
 FIX_ID=$(jqr '.data.id' /tmp/e2e-body.json)
 check "导入状态 IMPORTED" "$(jqr '.data.status' /tmp/e2e-body.json)" "IMPORTED"
-check_contains "启动命令识别 http.server" "$(jqr '.data.runCommand' /tmp/e2e-body.json)" "http.server"
+# v1.15 起 Git 导入项目一律 runnable=false、runCommand=null（本地不建容器，在线运行交远程仓库）
+check "Git 项目 runnable=false" "$(jqr '.data.runnable' /tmp/e2e-body.json)" "false"
 # 维度 id 与权重立即取自导入响应（后续请求会覆盖 /tmp/e2e-body.json）
 DIM_IDS=$(jq -r "[.data.templateItems[].id] | join(\",\")" /tmp/e2e-body.json)
 WEIGHTS=$(jq -r "[.data.templateItems[].weight] | join(\",\")" /tmp/e2e-body.json)

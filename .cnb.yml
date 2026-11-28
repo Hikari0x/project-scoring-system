@@ -1,0 +1,66 @@
+# 项目评分系统 · CI 质量门禁
+# 文档：docs/07-测试体系对标与优化决策.md、ProjectScore_test/README.md
+# 平台：cnb.cool 云原生构建；Java 21 锁定（pom java.version=21，本地默认 Java 25 会导致 JaCoCo 插桩失败）
+# 触发：main 分支 push（完整门禁，含 Docker E2E）+ PR（快速门禁）
+
+main:
+  pull_request:
+    - name: gate-quick
+      docker:
+        image: maven:3.9-eclipse-temurin-21
+      stages:
+        - name: backend-test
+          script:
+            - cd server && mvn -B -q clean test
+        - name: frontend-test-and-build
+          image: node:22
+          script:
+            - cd web && npm ci --no-audit --no-fund
+            - cd web && npm run test:score && npm run build
+        - name: consistency-check
+          image: node:22
+          script:
+            # 三端一致性（Web 算法 + 鸿蒙展示 + 后端公式），不依赖 DevEco SDK
+            - node scripts/consistency-check.mjs
+      failStages:
+        - name: notify-fail
+          script: echo "快速门禁失败：后端测试 / 前端测试构建 / 三端一致性 未通过"
+
+  push:
+    - name: gate-full
+      docker:
+        image: maven:3.9-eclipse-temurin-21
+      services:
+        - docker
+      stages:
+        - name: backend-test-with-coverage
+          script:
+            - cd server && mvn -B -q clean test
+            - cd .. && bash scripts/coverage-check.sh
+            - echo "JaCoCo 报告已生成: server/target/site/jacoco/jacoco.xml"
+        - name: frontend-test-coverage-build
+          image: node:22
+          script:
+            - cd web && npm ci --no-audit --no-fund
+            - cd web && npm run test:coverage
+            - cd web && npm run build
+        - name: consistency-check
+          image: node:22
+          script:
+            - node scripts/consistency-check.mjs
+        - name: e2e-smoke
+          script:
+            # 门禁 9：E2E API 冒烟
+            - mvn -B -q -f server/pom.xml package -DskipTests
+            - bash server/scripts/e2e-run.sh 8181
+        - name: browser-console-smoke
+          image: node:22
+          # 门禁 8 的 CI 部分：校验冒烟脚本语法 + puppeteer 依赖锁定。
+          # 真跑需 Java 后端 + Chrome，本地用 gate-check.sh 完整执行（见 README §7）。
+          script:
+            - cd web && npm ci --no-audit --no-fund
+            - cd web && node --check test/browser-smoke.mjs
+            - cd web && node -e "const p=require('./package-lock.json'); if(!p.packages['node_modules/puppeteer-core']) throw new Error('puppeteer-core 未锁定'); console.log('✓ puppeteer-core 已锁定，浏览器冒烟脚本语法正确')"
+      failStages:
+        - name: notify-fail
+          script: echo "完整门禁失败：检查后端/前端/一致性/E2E 日志"

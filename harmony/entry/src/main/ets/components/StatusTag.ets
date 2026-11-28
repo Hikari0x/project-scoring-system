@@ -1,10 +1,11 @@
-interface TagMeta {
+export interface TagMeta {
   label: string;
   bg: string;
   fg: string;
 }
 
-function statusMeta(status: string): TagMeta {
+/** 状态 → 标签/配色；导出供 ohosTest 断言（与 Web StatusTag.vue 逐字对齐） */
+export function statusMeta(status: string): TagMeta {
   switch (status) {
     case 'IMPORTED':
       return { label: '已导入', bg: '#E5E7EB', fg: '#4B5563' };
