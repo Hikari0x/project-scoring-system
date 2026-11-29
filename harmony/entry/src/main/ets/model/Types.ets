@@ -43,7 +43,7 @@ export interface ApiResponse<T> {
 }
 
 /** 项目状态机（对应 ProjectStatus） */
-export type ProjectStatus = 'IMPORTED' | 'IN_REVIEW' | 'PENDING' | 'SCORING' | 'FINISHED';
+export type ProjectStatus = 'IMPORTED' | 'IN_REVIEW' | 'AWAITING_REVIEW' | 'REJECTED' | 'PENDING' | 'SCORING' | 'FINISHED';
 
 /** 沙箱运行状态（对应 RunStatus） */
 export type RunStatus = 'NOT_STARTED' | 'STARTING' | 'RUNNING' | 'STOPPED' | 'FAILED';
@@ -64,6 +64,10 @@ export interface ProjectView {
   repoUrl?: string;
   status: ProjectStatus;
   publisherName?: string;
+  /** 归属人用户 id（v1.22）：前端据此判断删除/重新提交权限 */
+  publisherId?: number;
+  /** 审核人展示名（v1.22） */
+  reviewerName?: string;
   createdAt?: string;
   closedAt?: string;
   scoringDeadline?: string;

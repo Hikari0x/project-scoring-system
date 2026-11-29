@@ -28,6 +28,8 @@ public record ProjectView(
         String demoUrl,
         ProjectStatus status,
         String publisherName,
+        Long publisherId,
+        String reviewerName,
         LocalDateTime createdAt,
         LocalDateTime closedAt,
         LocalDateTime scoringDeadline,

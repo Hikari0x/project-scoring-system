@@ -9,6 +9,7 @@ import com.example.scoring.domain.Score;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreRepository;
+import com.example.scoring.domain.repository.UserRepository;
 import com.example.scoring.dto.ProjectView;
 import com.example.scoring.dto.ReviewRequest;
 import com.example.scoring.dto.ScoreItemRequest;
@@ -38,20 +39,25 @@ public class ProjectService {
     private final ScoreRepository scoreRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
     private final SandboxWorkspaceManager workspaceManager;
+    private final UserRepository userRepository;
 
     public ProjectService(ProjectRepository projectRepository,
                           ScoreRepository scoreRepository,
                           ProjectTemplateItemRepository projectTemplateItemRepository,
-                          SandboxWorkspaceManager workspaceManager) {
+                          SandboxWorkspaceManager workspaceManager,
+                          UserRepository userRepository) {
         this.projectRepository = projectRepository;
         this.scoreRepository = scoreRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
         this.workspaceManager = workspaceManager;
+        this.userRepository = userRepository;
     }
 
     /**
-     * 项目列表：
-     * - 学生仅见已发布项目（PENDING/SCORING/FINISHED），教师见全部（含 IMPORTED/IN_REVIEW）；
+     * 项目列表（v1.22 可见性）：
+     * - 教师/管理员见全部（含 IMPORTED/IN_REVIEW/AWAITING_REVIEW/REJECTED）；
+     * - 学生见已发布项目（PENDING/SCORING/FINISHED）**+ 自己提交的项目**（AWAITING_REVIEW/REJECTED），
+     *   其他学生的待审核/驳回项目不可见；
      * - F：FINISHED 公布；SCORING 时教师可见、学生仅在本人已提交评分后可见；
      * - reviewScore/reviewNote/runCommand 仅教师可见。
      */
@@ -59,9 +65,15 @@ public class ProjectService {
     public List<ProjectView> listAll(boolean admin, Long userId) {
         expireScoringIfNeeded();
         return projectRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
-                .filter(p -> admin || isPublished(p.getStatus()))
+                .filter(p -> admin || isPublished(p.getStatus()) || isOwnProject(p, userId))
                 .map(p -> toView(p, admin, userId))
                 .toList();
+    }
+
+    /** 是否为当前用户的归属项目（v1.22）。 */
+    private boolean isOwnProject(Project p, Long userId) {
+        return userId != null && p.getPublisher() != null
+                && userId.equals(p.getPublisher().getId());
     }
 
     /** 懒到期：评分中且已过截止时间的项目自动结束评分（F 冻结公布）。 */
@@ -106,6 +118,71 @@ public class ProjectService {
         return toView(projectRepository.save(project), true);
     }
 
+    // ============ v1.22 学生项目审核 ============
+
+    /** 对待审核项目逐维度打分（参考分，不阻断发布、不计 F）。 */
+    @Transactional
+    public ProjectView auditScore(Long projectId, ReviewRequest request, Long reviewerId) {
+        Project p = requireAwaitingReview(projectId);
+        double total = computeWeightedTotal(p, request.items(), "审核打分");
+        p.setReviewScore(total);
+        p.setReviewNote(request.note() == null ? null : request.note().trim());
+        p.setReviewer(requireUser(reviewerId));
+        return toView(projectRepository.save(p), true);
+    }
+
+    /** 审核通过：AWAITING_REVIEW → PENDING，记录审核人。 */
+    @Transactional
+    public ProjectView approve(Long projectId, Long reviewerId) {
+        Project p = requireAwaitingReview(projectId);
+        p.setStatus(ProjectStatus.PENDING);
+        p.setReviewer(requireUser(reviewerId));
+        p.setReviewNote(null); // 驳回原因在重新提交/通过时清空
+        return toView(projectRepository.save(p), true);
+    }
+
+    /** 审核驳回：AWAITING_REVIEW → REJECTED，记录原因与审核人。 */
+    @Transactional
+    public ProjectView reject(Long projectId, String reason, Long reviewerId) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException(400, "驳回原因不能为空");
+        }
+        Project p = requireAwaitingReview(projectId);
+        p.setStatus(ProjectStatus.REJECTED);
+        p.setReviewNote(reason.trim().length() > 500 ? reason.trim().substring(0, 500) : reason.trim());
+        p.setReviewer(requireUser(reviewerId));
+        return toView(projectRepository.save(p), true);
+    }
+
+    /** 学生重新提交：REJECTED → AWAITING_REVIEW，仅归属人可操作。 */
+    @Transactional
+    public ProjectView resubmit(Long projectId, Long studentId) {
+        Project p = requireProject(projectId);
+        if (!isOwnProject(p, studentId)) {
+            throw new BusinessException(403, "只能重新提交自己的项目");
+        }
+        if (p.getStatus() != ProjectStatus.REJECTED) {
+            throw new BusinessException(409, "仅「已驳回」项目可重新提交");
+        }
+        p.setStatus(ProjectStatus.AWAITING_REVIEW);
+        p.setReviewNote(null);
+        p.setReviewer(null);
+        return toView(projectRepository.save(p), false, studentId);
+    }
+
+    private Project requireAwaitingReview(Long projectId) {
+        Project p = requireProject(projectId);
+        if (p.getStatus() != ProjectStatus.AWAITING_REVIEW) {
+            throw new BusinessException(409, "仅「待审核」项目可操作");
+        }
+        return p;
+    }
+
+    private com.example.scoring.domain.User requireUser(Long id) {
+        return userRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(404, "用户不存在"));
+    }
+
     /**
      * 开启评分：PENDING 或已结束（FINISHED）→ SCORING。
      * deadline 二选一：非空 = 限时（须未来时间，到期自动结束）；null = 不限时（手动关闭才结束）。
@@ -145,7 +222,7 @@ public class ProjectService {
     public ProjectView view(Long projectId, boolean admin, Long userId) {
         Project p = requireProject(projectId);
         expireIfNeeded(p);
-        if (!admin && !isPublished(p.getStatus())) {
+        if (!admin && !isPublished(p.getStatus()) && !isOwnProject(p, userId)) {
             throw new BusinessException(403, "项目未发布，不可访问");
         }
         return toView(p, admin, userId);
@@ -197,7 +274,7 @@ public class ProjectService {
     public String readme(Long projectId, boolean admin, Long userId) {
         Project p = requireProject(projectId);
         expireIfNeeded(p);
-        if (!admin && !isPublished(p.getStatus())) {
+        if (!admin && !isPublished(p.getStatus()) && !isOwnProject(p, userId)) {
             throw new BusinessException(403, "项目未发布，不可访问");
         }
         Path workspace = workspaceManager.workspaceOf(p);
@@ -291,6 +368,8 @@ public class ProjectService {
                 p.getDemoUrl(),
                 p.getStatus(),
                 p.getPublisher().getName(),
+                p.getPublisher().getId(),
+                p.getReviewer() == null ? null : p.getReviewer().getName(),
                 p.getCreatedAt(),
                 p.getClosedAt(),
                 p.getScoringDeadline(),

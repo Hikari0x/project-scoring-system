@@ -1,9 +1,9 @@
 # ProjectScore_test · 测试资产与质量门禁
 
-> 本目录是三端（Web / 后端 / 鸿蒙）统一的测试资产中心，借鉴课程实操手册的「四层脚手架 + 九项硬门禁」体系，适配本项目 v1.21 现状。
+> 本目录是三端（Web / 后端 / 鸿蒙）统一的测试资产中心，借鉴课程实操手册的「四层脚手架 + 九项硬门禁」体系，适配本项目 v1.22 现状。
 > 目标：把测试从「收尾动作」变成贯穿需求→开发→验收的质量机制，让交付质量可量化、可追溯、可验收。
-> 状态说明：**v1.20 已接入 ohosTest（鸿蒙设备级）与三端一致性执行器**；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
-> v1.21 已补 puppeteer 浏览器冒烟（门禁 8）并将后端覆盖率补到 70.8%（门禁 1 硬门槛）。剩余未覆盖：接口契约自动化（门禁 7）、本地 Docker 未启导致的 E2E（门禁 9）——如实标记，不虚构通过。
+> 状态说明：**v1.22 已接入学生提交项目与归属人权限专项**；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
+> v1.21 已补 puppeteer 浏览器冒烟（门禁 8）并将后端覆盖率补到 70.8%；v1.22 升至 **71.2%（1177/1653）**，一致性 **42 项**，`scripts/v122-e2e.sh` 真实链路 **13 项全绿**。剩余未覆盖：接口契约自动化（门禁 7）——如实标记，不虚构通过；门禁 9 依赖 Docker，未启动时会明确 FAIL。
 
 ## 1. 目录结构
 
@@ -52,22 +52,22 @@ ProjectScore_test/
 
 ## 4. 九项硬门禁（适配本项目）
 
-| # | 检查项 | 标准 | 当前状态（2026-11-28 本地实测） |
+| # | 检查项 | 标准 | 当前状态（2026-11-29 本地实测） |
 |---|---|---|---|
-| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（70.8%，1118/1579） |
+| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（97 测试全绿，71.2%，1177/1653） |
 | 2 | 前端测试通过率 | 100% 通过（test:score，当前 17 用例）+ build 通过 | ✅ PASS |
 | 3 | 鸿蒙端 P0 用例 | ohosTest 断言与鸿蒙口径一致 | ✅ PASS（分层：静态校验通过；**设备级 hypium 需在 DevEco/模拟器跑**，见 §7） |
-| 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 40 项全绿，CI 可跑） |
-| 5 | 核心红线 P0 用例 | §5 红线映射表全部通过（u 下限 + 权限 403 已有测试） | ✅ PASS |
+| 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 42 项全绿，CI 可跑） |
+| 5 | 核心红线 P0 用例 | §5 红线映射表全部通过（u 下限、权限 403、归属人删除权限） | ✅ PASS（14 项 `OwnershipPermissionTest` + 13 项真实 E2E 链路佐证） |
 | 6 | 严重缺陷（Critical） | 0 个 | ✅ PASS |
 | 7 | 接口契约符合率 | 100%（字段名 / 类型 / 错误码，对齐 `docs/server/02-API文档.md`） | ⏭️ SKIP（api-check 需独立实例） |
 | 8 | 线上日志 console error | 0（真实 Chrome 遍历 6 页） | ✅ PASS（puppeteer-core，console error=0 + pageerror=0） |
-| 9 | 破坏性改动 E2E 冒烟 | `e2e-run.sh` 全绿 | ⚠️ 本地 Docker 未启动 → FAIL（55 通过 / 6 失败，均为沙箱链路）；CI 已配 `services: - docker` |
+| 9 | 破坏性改动 E2E 冒烟 | `e2e-run.sh` + `scripts/v122-e2e.sh` 全绿 | ✅ PASS（61 项传统 E2E + 13 项 v1.22 权限/审核专项全绿；已修复夹具清理触发的安全删除保护；CI 已配 `services: - docker`） |
 
 **门禁判定**：九项全部满足 = PASS；任一不满足 = FAIL，修复后重跑，禁止跳过；SKIP 项计入 PARTIAL，不冒充 PASS。
 
-**覆盖率（已接入，未达标）**：
-- 后端 JaCoCo 0.8.13：行覆盖率 **1118/1579 ≈ 70.8%**（目标 ≥70%，✅ 达标；`scripts/coverage-check.sh` 已接入门禁 1）
+**覆盖率（已接入并达标）**：
+- 后端 JaCoCo 0.8.13：行覆盖率 **1177/1653 ≈ 71.2%**（目标 ≥70%，✅ 达标；`scripts/coverage-check.sh` 已接入门禁 1）
 - 前端 Node 原生 `--experimental-test-coverage`：`score.js` **100%**（目标 ≥70%，达标）
 - ⚠️ JaCoCo 必须用 Java 21 运行；本地默认 Java 25 会导致 `Unsupported class file major version 71` 插桩失败（CI 已锁定 `maven:3.9-eclipse-temurin-21`）。
 
@@ -76,6 +76,7 @@ ProjectScore_test/
 | 红线（源自 `AGENTS.md` §4） | 用例编号 | 预期结果 |
 |---|---|---|
 | 权限只在后端判定 | TC-SEC-AUTH-001/002 | 学生越权访问教师接口返回 403 |
+| 删除权限按归属人判定（v1.22） | TC-SEC-PRJ-003/004 · `OwnershipPermissionTest` · `scripts/v122-e2e.sh` | 教师/学生仅删自己项目；他人项目与内置项目返回 403，管理员可删任意 |
 | 评分公式两侧同改 | TC-CONS-ALG-001 | 三端 F 一致，无浮点误差 |
 | F 可见性不可绕过 | TC-F-SCR-001/002 | SCORING 未提交学生看不到 F |
 | 维度快照不可变 | TC-INT-PRJ-001 | 改模板后已发布项目权重不变 |
@@ -109,19 +110,21 @@ bash scripts/gate-check.sh --quick      # 快速门禁（跳过 E2E / 契约 / c
 
 # 单独执行（源码旁路，就近维护）
 cd server && mvn test                   # Java 21；JaCoCo 报告 target/site/jacoco/jacoco.xml
-bash scripts/coverage-check.sh          # 后端行覆盖率 ≥70% 硬门槛（当前 70.8%）
+bash scripts/coverage-check.sh          # 后端行覆盖率 ≥70% 硬门槛（当前 71.2%）
 cd web && npm run test:score && npm run build
 cd web && npm run test:coverage         # Node 22 原生覆盖率，限定 src/**
 
 # E2E（一站式：准备 → 起后端 → 冒烟 → 清理，不用手工起服务）
 bash server/scripts/e2e-run.sh 8181
+bash scripts/v122-e2e.sh 8181                # v1.22 权限/审核链路专项，13 项真实后端 + 本地 git，禁止 mock
+# 注：e2e-reset.sh 用「重命名归档旧夹具」替代 rm -rf，避免环境的大批量删除保护误伤（见 learned/005）
 
 # 浏览器冒烟（门禁 8：真实 Chrome 遍历教师 4 页 + 学生 2 页，捕获 console error）
 # 需本机 Chrome；puppeteer-core 不下载 Chromium。CI 只校验脚本语法+依赖锁定。
 bash scripts/browser-smoke-run.sh 8181
 
 # 三端一致性（CI 可跑，不依赖 DevEco SDK；读 fixtures/consistency-vectors.json）
-node scripts/consistency-check.mjs          # 当前 40 项全绿
+node scripts/consistency-check.mjs          # 当前 42 项全绿（含 v1.22 两状态标签）
 
 # 鸿蒙设备级测试（需 DevEco Studio / 模拟器，CI 无 SDK 时由静态校验回退）
 cd harmony && devecocli check arkts && devecocli build && devecocli test --module entry
@@ -130,7 +133,7 @@ cd harmony && devecocli check arkts && devecocli build && devecocli test --modul
 
 **ohosTest 覆盖**（`harmony/entry/src/ohosTest/ets/test/`）：
 - `Format.test.ets`：`parseScoreInput` 8 个边界、`fHintOf` 5 个状态、`fmtScore` 4 个展示值、时间格式化 4 项
-- `StatusTag.test.ets`：10 个项目/运行状态标签 + 未知状态 + 配色非空
+- `StatusTag.test.ets`：12 个项目/运行状态标签（含 v1.22 `AWAITING_REVIEW` / `REJECTED`）+ 未知状态 + 配色非空
 - `List.test.ets`：Hypium 测试套注册入口
 
 被测逻辑已从页面私有方法抽为 `Format.ets` 的纯函数（`fHintOf` / `fmtScore`），列表页与详情页共用——既消除重复，也使无 UI 上下文时可断言。
@@ -152,9 +155,10 @@ cd harmony && devecocli check arkts && devecocli build && devecocli test --modul
 ## 9. 迭代路线（下一步）
 
 1. ✅ CI 接入（cnb.cool `.cnb.yml`）+ 统一门禁脚本（v1.19 已完成）
-2. ✅ 覆盖率工具接入 + 补测达标（后端 70.8%、前端 score.js 100%；coverage-check.sh 硬门槛 ≥70%）
-3. ✅ 补 `ohosTest` 鸿蒙自动化测试 + 三端一致性执行器（v1.20 已完成：门禁 3/4 转 PASS；fixture 单一事实源 40 项断言）
+2. ✅ 覆盖率工具接入 + 补测达标（后端 71.2%、前端 score.js 100%；coverage-check.sh 硬门槛 ≥70%）
+3. ✅ 补 `ohosTest` 鸿蒙自动化测试 + 三端一致性执行器（v1.20 完成，v1.22 扩至 42 项断言：门禁 3/4 转 PASS；fixture 单一事实源）
 4. 把 §5 红线映射表中的用例逐条实现为自动化脚本
 5. ✅ 补 puppeteer 浏览器冒烟（门禁 8 转 PASS；`scripts/browser-smoke-run.sh` + `web/test/browser-smoke.mjs`）
 6. 补 `docs/` 需求审计报告与可测试性审查报告
-7. ✅ 后端覆盖率提升至 70.8%（新增 5 个测试类：异常处理器/模板/导入流程/项目边界/沙箱支撑）
+7. ✅ 后端覆盖率提升至 71.2%（v1.21 新增 5 个测试类：异常处理器/模板/导入流程/项目边界/沙箱支撑；v1.22 新增 `OwnershipPermissionTest` 14 项）
+8. ✅ v1.22 归属人权限与审核链路纳入门禁（`scripts/v122-e2e.sh` 13 项真实链路，门禁 9 联动）

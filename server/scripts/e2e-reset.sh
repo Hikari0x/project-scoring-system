@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# e2e-reset.sh —— 重置 8181 测试实例：停旧进程、清空测试库与沙箱数据、重建 fixture 静态站、重启后端。
+# e2e-reset.sh —— 重置 8181 测试实例：停旧进程、归档旧夹具与测试库、重建 fixture 静态站、重启后端。
 # 用法：bash scripts/e2e-reset.sh [port]   （默认 8181，仅用于测试，不影响用户 8180 实例）
 # 环境要求：Java 21 在 PATH（CI 用 Java 镜像）、jar 已构建（mvn package）、curl、git。
 #   macOS 本地若 java 不在 PATH，可显式传 JAVA_HOME：
@@ -52,9 +52,15 @@ else
 fi
 
 cd "$SERVICE_DIR"
-echo "[reset] clean test db + sandbox data ..."
+echo "[reset] archive test db + sandbox data ..."
 rm -f data/scoring-e2e.mv.db data/scoring-e2e.trace.db
-rm -rf data/projects-e2e
+# 不批量删除旧夹具：一次 E2E 可能留下上百个文件，rm -rf 会触发环境的安全删除保护。
+# 改为重命名归档（server/data/projects* 已被 .gitignore 忽略），每次使用干净目录，语义等价且无破坏性。
+if [ -d data/projects-e2e ]; then
+  ARCHIVE="data/projects-e2e.prev-$(date +%Y%m%d-%H%M%S)-$$"
+  mv data/projects-e2e "$ARCHIVE"
+  echo "[reset] archived old fixture -> $ARCHIVE"
+fi
 
 echo "[reset] rebuild fixture static site ..."
 mkdir -p data/projects-e2e/fixture

@@ -178,6 +178,8 @@ public class ScoreService {
         return switch (status) {
             case IMPORTED -> "已导入";
             case IN_REVIEW -> "评测中";
+            case AWAITING_REVIEW -> "待审核";
+            case REJECTED -> "已驳回";
             case PENDING -> "待评分";
             case SCORING -> "评分中";
             case FINISHED -> "已结束";

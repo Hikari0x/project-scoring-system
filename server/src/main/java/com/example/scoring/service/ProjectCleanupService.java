@@ -56,10 +56,26 @@ public class ProjectCleanupService {
     /** 删除项目及其全部关联资源（容器/镜像/本地源码/评分数据）。内置项目返回 403。 */
     @Transactional
     public void deleteProject(Long projectId) {
+        deleteProject(projectId, null, true); // 兼容内部调用（不受归属限制）
+    }
+
+    /**
+     * 带归属校验的删除（v1.22）：仅归属人本人或管理员可删；内置项目任何人都不可删。
+     *
+     * @param currentUserId 当前登录用户 id
+     * @param admin         是否管理员
+     */
+    @Transactional
+    public void deleteProject(Long projectId, Long currentUserId, boolean admin) {
         Project p = projectRepository.findById(projectId)
                 .orElseThrow(() -> new BusinessException(404, "项目不存在"));
         if (p.isBuiltin()) {
             throw new BusinessException(403, "内置演示项目不可删除");
+        }
+        boolean owner = p.getPublisher() != null
+                && currentUserId != null && currentUserId.equals(p.getPublisher().getId());
+        if (!admin && !owner) {
+            throw new BusinessException(403, "只能删除自己上传的项目");
         }
 
         // 1. 容器：运行日志留档后删除（Docker 不可用时静默跳过）

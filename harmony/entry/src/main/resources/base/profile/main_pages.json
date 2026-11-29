@@ -11,6 +11,9 @@
     "pages/teacher/TeacherReviewPage",
     "pages/teacher/TeacherRankingPage",
     "pages/teacher/TeacherAccountsPage",
-    "pages/teacher/ProjectScoresPage"
+    "pages/teacher/ProjectScoresPage",
+    "pages/student/StudentSubmitPage",
+    "pages/student/MyProjectsPage",
+    "pages/teacher/TeacherAuditPage"
   ]
 }

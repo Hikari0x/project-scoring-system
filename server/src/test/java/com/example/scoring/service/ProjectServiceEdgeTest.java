@@ -49,6 +49,7 @@ class ProjectServiceEdgeTest {
     private ScoreRepository scoreRepository;
     private ProjectTemplateItemRepository itemRepository;
     private SandboxWorkspaceManager workspaceManager;
+    private com.example.scoring.domain.repository.UserRepository userRepository;
     private ProjectService service;
 
     @BeforeEach
@@ -57,7 +58,8 @@ class ProjectServiceEdgeTest {
         scoreRepository = mock(ScoreRepository.class);
         itemRepository = mock(ProjectTemplateItemRepository.class);
         workspaceManager = mock(SandboxWorkspaceManager.class);
-        service = new ProjectService(projectRepository, scoreRepository, itemRepository, workspaceManager);
+        userRepository = mock(com.example.scoring.domain.repository.UserRepository.class);
+        service = new ProjectService(projectRepository, scoreRepository, itemRepository, workspaceManager, userRepository);
         when(scoreRepository.findByProjectId(any())).thenReturn(List.of());
         when(itemRepository.findByProjectId(any())).thenReturn(List.of());
         when(projectRepository.save(any(Project.class))).thenAnswer(inv -> inv.getArgument(0));

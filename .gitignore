@@ -34,8 +34,8 @@ local.properties
 
 # ---------- 运行产物（沙箱工作目录、日志、锁与追踪文件） ----------
 # 主库 server/data/scoring.mv.db 有意保留入库，故不对 data/ 整体忽略
-server/data/projects/
-server/data/projects-e2e/
+server/data/projects*/
+# 含 projects-e2e/ 与 projects-e2e.prev-* 归档目录：测试产物只重命名保留，不入库
 server/data/*.log
 server/data/scoring-e2e.mv.db
 *.lock.db

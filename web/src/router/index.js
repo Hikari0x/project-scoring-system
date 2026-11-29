@@ -11,10 +11,12 @@ const routes = [
       return role === 'teacher' ? '/teacher/projects' : '/student/score'
   } },
   { path: '/teacher/projects', component: () => import('../views/teacher/Projects.vue'), meta: { role: 'teacher' } },
+  { path: '/teacher/review',    component: () => import('../views/teacher/ReviewQueue.vue'), meta: { role: 'teacher' } },
   { path: '/teacher/result',    component: () => import('../views/teacher/Result.vue'),    meta: { role: 'teacher' } },
   { path: '/teacher/students',     component: () => import('../views/teacher/Users.vue'),     meta: { role: 'teacher' } },
   { path: '/teacher/teachers',    component: () => import('../views/teacher/Admins.vue'),    meta: { role: 'teacher' } },
   { path: '/student/score',      component: () => import('../views/student/Score.vue'),      meta: { role: 'student' } },
+  { path: '/student/projects',   component: () => import('../views/student/Projects.vue'),   meta: { role: 'student' } },
   { path: '/student/mine',       component: () => import('../views/student/Mine.vue'),       meta: { role: 'student' } },
   { path: '/:pathMatch(.*)*', redirect: '/login' },
 ]

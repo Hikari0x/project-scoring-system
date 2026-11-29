@@ -14,6 +14,7 @@
         <thead>
           <tr>
             <th>项目名</th>
+            <th>归属人</th>
             <th>描述</th>
             <th>状态</th>
             <th class="num">评分人数</th>
@@ -32,6 +33,7 @@
                 <a v-if="repoLink(p)" class="demo-link" :href="repoLink(p)" target="_blank" rel="noopener" title="前往远程仓库">仓库↗</a>
                 <a v-if="p.demoUrl" class="demo-link" :href="p.demoUrl" target="_blank" rel="noopener" title="演示材料">演示↗</a>
               </td>
+              <td class="owner-cell">{{ p.publisherName || '—' }}<span v-if="p.publisherId === currentUserId" class="badge">我</span></td>
               <td class="text-muted desc-cell">{{ p.description }}</td>
               <td>
                 <div><StatusTag :status="p.status" /></div>
@@ -83,9 +85,9 @@
                   :disabled="stopBusy[p.id]"
                   @click="onStop(p)"
                 >{{ stopBusy[p.id] ? '回收中…' : '回收环境' }}</button>
-                <!-- 删除项目（内置演示项目不可删） -->
+                <!-- 删除项目（v1.22：仅归属人本人或管理员；内置演示项目谁都不能删） -->
                 <button
-                  v-if="!p.builtin"
+                  v-if="canDelete(p)"
                   class="btn btn-danger"
                   @click="onDelete(p)"
                 >删除</button>
@@ -99,7 +101,7 @@
             </tr>
             <!-- 教师参与评分展开区 -->
             <tr v-if="scorePanelOpen[p.id]">
-              <td colspan="8">
+              <td colspan="9">
                 <div class="score-box">
                   <div class="score-title">参与评分：{{ p.title }}（教师评分与其他评委一致，计入 F）</div>
                   <div v-if="scoreLoading[p.id]" class="text-muted">加载中…</div>
@@ -378,12 +380,22 @@ import { toast } from '../../utils/toast.js'
 
 const menus = [
   { label: '项目管理', path: '/teacher/projects' },
+  { label: '待审核', path: '/teacher/review' },
   { label: '项目结果', path: '/teacher/result' },
   { label: '学生得分', path: '/teacher/students' },
   { label: '教师账号', path: '/teacher/teachers' },
 ]
 
 const store = useDataStore()
+import { useUserStore } from '../../store/user.js'
+const userStore = useUserStore()
+// 前端仅用于按钮显隐；后端是唯一权威（AdminPolicy 按 app.admin.username 判定）
+const currentUserId = computed(() => userStore.currentUser?.id)
+const isAdmin = computed(() => userStore.currentUser?.username === 'lht')
+function canDelete(p) {
+  if (p.builtin) return false
+  return isAdmin.value || p.publisherId === currentUserId.value
+}
 
 const showImport = ref(false)
 const importing = ref(false)
@@ -799,6 +811,8 @@ async function doScore(p) {
 .dim-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .dim-name { flex: 1; font-size: 14px; }
 .dim-input { width: 120px; }
+.owner-cell { white-space: nowrap; font-size: 13px; }
+.owner-cell .badge { margin-left: 4px; }
 .review-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .review-name { flex: 1; font-size: 13px; }
 .score-input { width: 110px; }

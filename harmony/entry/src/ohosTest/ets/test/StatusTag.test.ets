@@ -10,6 +10,8 @@ export default function statusTagTest() {
     const cases: [string, string][] = [
       ['IMPORTED', '已导入'],
       ['IN_REVIEW', '评测中'],
+      ['AWAITING_REVIEW', '待审核'],
+      ['REJECTED', '已驳回'],
       ['PENDING', '待评分'],
       ['SCORING', '评分中'],
       ['FINISHED', '已结束'],

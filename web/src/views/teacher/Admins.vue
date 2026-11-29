@@ -78,6 +78,7 @@ import { toast } from '../../utils/toast.js'
 
 const menus = [
   { label: '项目管理', path: '/teacher/projects' },
+  { label: '待审核', path: '/teacher/review' },
   { label: '项目结果', path: '/teacher/result' },
   { label: '学生得分', path: '/teacher/students' },
   { label: '教师账号', path: '/teacher/teachers' },

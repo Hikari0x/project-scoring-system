@@ -127,6 +127,10 @@ struct TeacherWorkbenchPage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/TeacherImportPage' });
   }
 
+  private openAudit(): void {
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/TeacherAuditPage' });
+  }
+
   private openRanking(): void {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/TeacherRankingPage' });
   }
@@ -380,6 +384,7 @@ struct TeacherWorkbenchPage {
             .backgroundColor(COLOR.primary)
             .onClick(() => { this.openImport(); })
           Blank()
+          ActionChip({ chipLabel: '待审核', onChipTap: () => { this.openAudit(); } })
           ActionChip({ chipLabel: '学生得分', onChipTap: () => { this.openRanking(); } })
           ActionChip({ chipLabel: '教师账号', onChipTap: () => { this.openAccounts(); } })
         }

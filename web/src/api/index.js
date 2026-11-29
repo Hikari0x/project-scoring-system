@@ -78,8 +78,21 @@ export const api = {
   getReadme: (id) => req(`/projects/${id}/readme`),
   // 教师内部评测：≥60 发布，<60 驳回
   reviewProject: (id, payload) => req(`/teacher/projects/${id}/review`, { method: 'POST', body: payload }),
-  // 删除项目（仅教师，非内置）：级联清理容器/镜像/本地源码与评分数据
+  // 删除项目（归属人本人或管理员，非内置）：级联清理容器/镜像/本地源码与评分数据
   deleteProject: (id) => req(`/teacher/projects/${id}`, { method: 'DELETE' }),
+
+  // ===== v1.22 学生提交项目与审核 =====
+  // 学生提交自己的 Git 项目 → AWAITING_REVIEW
+  submitStudentProject: (payload) => req('/student/projects/import', { method: 'POST', body: payload }),
+  // 学生删除自己的项目
+  deleteStudentProject: (id) => req(`/student/projects/${id}`, { method: 'DELETE' }),
+  // 学生重新提交被驳回的项目
+  resubmitProject: (id) => req(`/student/projects/${id}/resubmit`, { method: 'POST' }),
+  // 教师对待审核项目打分（参考分，不阻断发布）
+  auditScore: (id, payload) => req(`/projects/${id}/audit-score`, { method: 'POST', body: payload }),
+  // 教师审核通过 / 驳回
+  approveProject: (id) => req(`/projects/${id}/approve`, { method: 'POST' }),
+  rejectProject: (id, reason) => req(`/projects/${id}/reject`, { method: 'POST', body: { reason } }),
   openScoring: (id, deadline) => req(`/projects/${id}/open`, { method: 'POST', body: { deadline } }),
   closeScoring: (id) => req(`/projects/${id}/close`, { method: 'POST' }),
   // 沙箱运行/回收（打分与回收解耦）

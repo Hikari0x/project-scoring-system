@@ -136,7 +136,12 @@ else
   if ! (cd server && mvn -B -q package -DskipTests > /tmp/gate-package.log 2>&1); then
     record 9 "E2E 冒烟" FAIL "jar 打包失败，见 /tmp/gate-package.log"
   elif bash server/scripts/e2e-run.sh 8181 > /tmp/gate-e2e.log 2>&1; then
-    record 9 "E2E 冒烟" PASS "e2e-run.sh 全绿"
+    # v1.22 归属人权限与审核链路专项（真实后端 + 本地 git，禁止 mock）
+    if bash scripts/v122-e2e.sh 8181 > /tmp/gate-v122-e2e.log 2>&1; then
+      record 9 "E2E 冒烟" PASS "e2e-run.sh 全绿 + v1.22 权限/审核专项 13 项全绿"
+    else
+      record 9 "E2E 冒烟" FAIL "v1.22 权限/审核专项未通过，见 /tmp/gate-v122-e2e.log"; tail -30 /tmp/gate-v122-e2e.log
+    fi
   else
     record 9 "E2E 冒烟" FAIL "E2E 未通过，见 /tmp/gate-e2e.log"; tail -40 /tmp/gate-e2e.log
   fi

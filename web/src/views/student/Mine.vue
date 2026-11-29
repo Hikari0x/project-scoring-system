@@ -70,6 +70,7 @@ import { useDataStore } from '../../store/data.js'
 
 const menus = [
   { label: '项目测试与评分', path: '/student/score' },
+  { label: '我的项目', path: '/student/projects' },
   { label: '我的得分', path: '/student/mine' },
 ]
 

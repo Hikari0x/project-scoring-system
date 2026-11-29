@@ -2,7 +2,7 @@
 
 > 本文件面向 AI 编码助手（Claude Code / Cursor / Copilot / Codex / WorkBuddy 等），不是 README 的复制版。
 > 目标读者是「会动手改代码、跑命令的 Agent」：告诉你在哪改、怎么验证、哪些红线不能碰。
-> 事实锚点：**v1.21（2026-11-28）**。项目快照与交接见 `HANDOVER.md`，权威设计见 `docs/`。
+> 事实锚点：**v1.22（2026-11-29）**。项目快照与交接见 `HANDOVER.md`，权威设计见 `docs/`。
 > 维护约定：每轮迭代结束同步本文件；发现 Agent 反复踩的坑就往「禁区」加一条并写原因。
 
 ---
@@ -33,7 +33,7 @@
 | 架构 / 容量 / 高并发 | `docs/00-系统架构设计.md`、`docs/server/06-高并发演进方案.md` |
 | 查历史决策 | `CHANGELOG.md`（倒序，每轮一节） |
 | 写 / 跑测试用例、查质量门禁 | `ProjectScore_test/README.md`（用例编号、红线映射、九项门禁、禁止 mock） |
-| 改评分/展示口径或加一致性用例 | `ProjectScore_test/fixtures/consistency-vectors.json`（三端单一事实源）+ `scripts/consistency-check.mjs`（40 项校验） |
+| 改评分/展示口径或加一致性用例 | `ProjectScore_test/fixtures/consistency-vectors.json`（三端单一事实源）+ `scripts/consistency-check.mjs`（42 项校验） |
 | 为什么这样优化、哪些没采纳 | `docs/07-测试体系对标与优化决策.md` |
 | ⚠️ 遇到 `web/Agent.md` | 它是 v1.8 旧版速览，可能与本文冲突——**以本文 + `docs/` + `CHANGELOG.md` 为准** |
 
@@ -42,7 +42,7 @@
 ```bash
 # 后端（:8180）；必须在 server/ 目录执行，spring-boot:run 是冒号
 cd server && mvn spring-boot:run
-cd server && mvn test                 # 单元测试，期望 54/54 绿；不需要独立端口
+cd server && mvn test                 # 单元测试，期望 97/97 绿；不需要独立端口
 
 # 前端（:5173）；/api 代理到 8180
 cd web && npm install && npm run dev
@@ -55,7 +55,7 @@ cd harmony && devecocli build
 cd harmony && devecocli test --module entry   # ohosTest 设备级用例（需模拟器/真机）
 
 # 三端一致性（CI 可跑，不依赖 DevEco SDK；改评分/展示口径后必跑）
-node scripts/consistency-check.mjs     # 读 fixtures/consistency-vectors.json，当前 40 项全绿
+node scripts/consistency-check.mjs     # 读 fixtures/consistency-vectors.json，当前 42 项全绿
 
 # 九项门禁统一入口（本地 / CI 共用，输出 PASS/FAIL/SKIP 汇总）
 bash scripts/gate-check.sh              # 完整门禁
@@ -63,13 +63,14 @@ bash scripts/gate-check.sh --quick      # 快速门禁（跳过 E2E / 契约 / c
 
 # E2E 一站式（准备 → 起后端 → 冒烟 → 清理，同进程 + trap，不残留）
 bash server/scripts/e2e-run.sh 8181     # 需先 mvn package 出 jar；沙箱用例需 Docker
+bash scripts/v122-e2e.sh 8181           # v1.22 权限/审核专项（真实后端 + 本地 git，13 项）
 
 # 浏览器冒烟（门禁 8：真实 Chrome 遍历 6 页，console error 必须为 0）
 bash scripts/browser-smoke-run.sh 8181  # 需本机 Chrome + puppeteer-core（不下载 Chromium）
 
 # 覆盖率（Java 必须用 21；本地默认 25 会导致 JaCoCo 插桩失败）
 cd server && mvn test                   # JaCoCo 报告 target/site/jacoco/jacoco.xml
-bash scripts/coverage-check.sh          # 后端行覆盖率 ≥70% 硬门槛（当前 70.8%）
+bash scripts/coverage-check.sh          # 后端行覆盖率 ≥70% 硬门槛（当前 71.2%）
 cd web && npm run test:coverage         # Node 22 原生，限定 src/**
 ```
 
@@ -93,13 +94,16 @@ CI 配置见 `.cnb.yml`（cnb.cool）：main PR 快速门禁、push 完整门禁
 2. **改评分公式必须两侧同改**：权威在 `server/.../algorithm/ScoreCalculator.java`，前端 `web/src/lib/score.js` 是对照副本。原因：两侧口径漂移会导致展示分与实际分不一致。
 3. **F 可见性不可绕过**：FINISHED 公布冻结；SCORING 教师实时可见、学生仅本人已提交后可见；PENDING 不可见。原因：防学生照抄。
 4. **维度快照不可变**：导入时从模板复制维度 + 权重固化到项目；改模板不得影响已发布项目。原因：保证历史成绩可复算。
-5. **需求先行**：需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 `CHANGELOG.md`，版本号递增（当前 v1.21 → v1.22…）；每轮收尾同步 `AGENTS.md` 事实锚点与 `HANDOVER.md` 快照，避免文档落后代码。
+5. **需求先行**：需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 `CHANGELOG.md`，版本号递增（当前 v1.22 → v1.23…）；每轮收尾同步 `AGENTS.md` 事实锚点与 `HANDOVER.md` 快照，避免文档落后代码。
 6. **入库口径**：源码 + 全部文档（含根目录两份 `.docx`）+ 主库 `server/data/scoring.mv.db` 入库；依赖、构建产物（`node_modules/`、`dist/`、`target/`、`.hvigor/`）、日志、沙箱工作目录（`server/data/projects*`）、IDE / Office 临时文件一律不入库。原因见 `.gitignore`。
 7. **真实密钥不入库**：`.env`、`.env.*` 被忽略；用环境变量注入（如 `APP_JWT_SECRET`）。原因：生产 JWT 密钥泄露 / 重启失效。
+8. **删除权限按归属人判定（v1.22）**：教师**只能删自己上传的**，学生**只能删自己提交的**，仅管理员可删任意归属人；内置项目谁都不能删。判定统一在 `ProjectCleanupService.deleteProject(id, currentUserId, admin)`，前端按钮显隐只做体验。原因：越权删除是数据安全事故。管理员由 `app.admin.username`（默认 `lht`）指定，**不新增角色**。
 
 ## 5. 核心机制（理解这些才不会改错地方）
 
 - **双向评分**：F = 全员加权总分平均；u = `max(0, 100−|S−F|)`；前端 `score.js` 只是展示副本。
+- **项目归属与审核（v1.22）**：每个项目有归属人 `publisher`（教师或学生）；学生提交进入 `AWAITING_REVIEW`，教师审核打分（参考分、不阻断发布）+ 通过/驳回。审核通过后学生可自评（计入 F）。状态机见 `docs/01-需求文档.md` §7.2。
+- **管理员（v1.22）**：`app.admin.username` 指定的教师，权限最大（删任意项目、审核学生项目）；判定用 `AdminPolicy`，常规鉴权仍走 `hasRole('TEACHER')`。
 - **运行环境（v1.15 起）**：仅内置项目走本地 Docker 沙箱（端口池 18000~18100，仅 `127.0.0.1`）；Git 导入项目 `runnable=false`，前端跳远程仓库在线运行。技术栈识别的唯一权威是 `DockerfileGenerator`。原因：避免本地重复建设容器。
 - **评分材料分层**：在线运行 / ApiTester 接口面板 / README 全文（`marked` + DOMPurify）/ `demoUrl` 演示链接 / 源码——不可运行项目同样可导入可评分。
 - **容器回收**：代理 `touch` 滑动 30 分钟 + 240 分钟硬上限 + 僵尸纠正，`@Scheduled` 自动回收；打分与容器回收解耦。
@@ -116,14 +120,14 @@ CI 配置见 `.cnb.yml`（cnb.cool）：main PR 快速门禁、push 完整门禁
 
 | 改动范围 | 必跑 |
 |---|---|
-| 后端 | `cd server && mvn test`（54/54） |
+| 后端 | `cd server && mvn test`（97/97，Java 21） |
 | 前端 | `cd web && npm run test:score`（17/17）+ `npm run build` |
 | 移动端 | `devecocli check arkts` 无 error + `devecocli build` |
 | 跨端 / 破坏性 / 权限与评分相关 | 上述全部 + `bash scripts/gate-check.sh`（九项门禁，见 §3）|
 
 禁止在测试未通过时提交；测试失败先修到全绿，不要跳过。
 
-**质量门禁（`ProjectScore_test/README.md` §4）**：涉及红线 / 权限 / 评分 / 跨端的改动，除上述测试外还须核对九项门禁，全部满足才算完成；测试代码禁止 mock（禁止桩函数伪造接口返回、禁止写死 F/u、禁止 stub `ApiClient.ets`），用真实实例与真实 HTTP 验证。用例按 `TC-{类型}-{模块}-{编号}` 编号并归档到 `ProjectScore_test/Test_Cases/`。
+**质量门禁（`ProjectScore_test/README.md` §4）**：涉及红线 / 权限 / 评分 / 跨端的改动，除上述测试外还须核对九项门禁；可自动化项必须全部满足，SKIP 项必须如实标注原因，不冒充 PASS；测试代码禁止 mock（禁止桩函数伪造接口返回、禁止写死 F/u、禁止 stub `ApiClient.ets`），用真实实例与真实 HTTP 验证。用例按 `TC-{类型}-{模块}-{编号}` 编号并归档到 `ProjectScore_test/Test_Cases/`。
 
 ## 8. 禁区（Never：踩坑沉淀，含原因）
 
@@ -132,7 +136,7 @@ CI 配置见 `.cnb.yml`（cnb.cool）：main PR 快速门禁、push 完整门禁
 - 不要手改 `server/data/scoring.mv.db` 或把 `server/data/projects*` 入库。
 - 不要同时改评分公式只改一端（见 §4.2）。
 - 不要在报告里假装测试通过：失败就如实写失败项与原因。
-- 已知环境坑（诊断时先排查，勿当代码 bug）：cnb.cool 匿名 API 不可用（errcode 5）；colima 端口转发下宿主 `bind` 探测失真（已用 HTTP 探测兜底）；沙箱代理仅 HTTP(S)，WebSocket 不透传；headless Chromium 缩小 viewport 后 CDP 输入静默丢失（自动化测试须每个视口独立开页、viewport 先于导航设置）。
+- 已知环境坑（诊断时先排查，勿当代码 bug）：cnb.cool 匿名 API 不可用（errcode 5）；colima 端口转发下宿主 `bind` 探测失真（已用 HTTP 探测兜底）；沙箱代理仅 HTTP(S)，WebSocket 不透传；headless Chromium 缩小 viewport 后 CDP 输入静默丢失（自动化测试须每个视口独立开页、viewport 先于导航设置）；E2E 夹具一次留下近百文件，`rm -rf data/projects-e2e` 会触发环境大批量删除保护——`e2e-reset.sh` 已改为重命名归档，勿改回 `rm -rf`（见 `ProjectScore_test/learned/005`）。
 
 ## 9. 提交与迭代约定
 

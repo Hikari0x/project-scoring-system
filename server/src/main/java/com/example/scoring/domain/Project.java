@@ -44,10 +44,15 @@ public class Project {
     @Column(nullable = false, length = 16)
     private ProjectStatus status;
 
-    /** 发布教师 */
+    /** 归属人：添加项目的教师或提交项目的学生（v1.22）；删除权限按此判定 */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "publisher_id")
     private User publisher;
+
+    /** 审核人：学生项目通过/驳回时记录的教师或管理员（v1.22） */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewer_id")
+    private User reviewer;
 
     /** 来源评分模板（维度快照见 project_template_items） */
     @ManyToOne(fetch = FetchType.LAZY)
@@ -143,6 +148,14 @@ public class Project {
 
     public void setPublisher(User publisher) {
         this.publisher = publisher;
+    }
+
+    public User getReviewer() {
+        return reviewer;
+    }
+
+    public void setReviewer(User reviewer) {
+        this.reviewer = reviewer;
     }
 
     public ScoreTemplate getTemplate() {

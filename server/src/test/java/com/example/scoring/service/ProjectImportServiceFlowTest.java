@@ -144,13 +144,13 @@ class ProjectImportServiceFlowTest {
     }
 
     @Test
-    @DisplayName("教师不存在 / 模板不存在 → 404 / 400")
+    @DisplayName("用户不存在 / 模板不存在 → 404 / 400")
     void importProject_missingRefs() throws Exception {
         Path repo = makeGitRepo("refs", "desc");
         ImportProjectRequest req = new ImportProjectRequest(repo.toString(), "t", "d", null, 7L, null);
         when(userRepository.findById(1L)).thenReturn(Optional.empty());
         BusinessException ex = assertThrows(BusinessException.class, () -> service.importProject(req, 1L));
-        assertTrue(ex.getMessage().contains("教师不存在"));
+        assertTrue(ex.getMessage().contains("用户不存在"));
     }
 
     /** 建一个本地 git 仓库（含 README 与源文件），作为真实 clone 源 */

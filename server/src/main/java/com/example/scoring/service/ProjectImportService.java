@@ -37,7 +37,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Git 项目导入：clone 到文件系统 data/projects/{id}/workspace，识别技术栈生成启动命令，
  * 从所选评分模板复制维度快照（可微调权重，合计 100%）。
- * 仅教师可调用；导入后进入 IMPORTED，等待教师内部评测。
+ * 教师调用导入后进入 IMPORTED 等待内部评测；学生提交（v1.22）进入 AWAITING_REVIEW 等待审核。
+ * 归属人始终是调用者（教师或学生），删除权限按此判定。
  */
 @Service
 public class ProjectImportService {
@@ -69,9 +70,21 @@ public class ProjectImportService {
     }
 
     @Transactional
-    public Project importProject(ImportProjectRequest request, Long adminId) {
-        User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new BusinessException(404, "教师不存在"));
+    public Project importProject(ImportProjectRequest request, Long userId) {
+        return importProject(request, userId, ProjectStatus.IMPORTED);
+    }
+
+    /**
+     * 学生提交项目（v1.22）：与教师导入同流程，但归属人为学生、初始状态为待审核。
+     */
+    @Transactional
+    public Project submitStudentProject(ImportProjectRequest request, Long studentId) {
+        return importProject(request, studentId, ProjectStatus.AWAITING_REVIEW);
+    }
+
+    private Project importProject(ImportProjectRequest request, Long userId, ProjectStatus initialStatus) {
+        User owner = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(404, "用户不存在"));
         ScoreTemplate template = templateRepository.findById(request.templateId())
                 .orElseThrow(() -> new BusinessException(400, "评分模板不存在"));
 
@@ -84,8 +97,8 @@ public class ProjectImportService {
         project.setTitle(title);
         project.setDescription(description != null ? description : "");
         project.setRepoUrl(repoUrl);
-        project.setStatus(ProjectStatus.IMPORTED);
-        project.setPublisher(admin);
+        project.setStatus(initialStatus);
+        project.setPublisher(owner);
         project.setTemplate(template);
         project.setRunStatus(RunStatus.NOT_STARTED);
         project.setBuiltin(false);
