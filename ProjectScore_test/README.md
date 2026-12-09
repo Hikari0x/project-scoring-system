@@ -73,7 +73,7 @@ ProjectScore_test/
 
 ## 5. 业务红线 → P0 用例映射（必须全部通过）
 
-| 红线（源自 `AGENTS.md` §4） | 用例编号 | 预期结果 |
+| 红线（源自 `docs/08-开发指南.md` §4） | 用例编号 | 预期结果 |
 |---|---|---|
 | 权限只在后端判定 | TC-SEC-AUTH-001/002 | 学生越权访问教师接口返回 403 |
 | 教师账号仅管理员可管（v1.26） | TC-SEC-AUTH-003 · `ApiIntegrationTest.teacherAccountsRequireAdmin` | 普通教师列表/创建教师账号均 403，越权创建不生效；管理员可用 |

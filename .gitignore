@@ -76,10 +76,6 @@ desktop.ini
 !.env.example
 *.local
 
-# ---------- 本地 AI Agent 工作记忆（非项目资产） ----------
-# 项目数据不删除，但不入库：含每轮工作日志与长期约定，属开发者本地状态
-.workbuddy/
-
 # ---------- 代码托管 / 打包残留 ----------
 .git-rewrite/
 nohup.out

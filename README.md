@@ -18,13 +18,11 @@ project-scoring-system/
 | 文档 | 内容 |
 |---|---|
 | [docs/01-需求文档.md](docs/01-需求文档.md) | **三端共用需求**：产品概述、账号体系、功能需求、移动端需求、Git 导入与沙箱、**多类型项目支持（v1.9 设计：体验通道/体验凭证，§4.5）**、评分明细与权重、数据字典、算法、验收清单 |
-| [HANDOVER.md](HANDOVER.md) | **项目交接文档**（接手人第一入口）：是什么/怎么跑/核心机制/v1.21 快照/已知坑/下一步 |
-| [AGENTS.md](AGENTS.md) | **给编码 Agent 的仓库约定**：目录风险分级、按需文件路由、精确命令、7 条硬约束、禁区、验证要求（事实锚点 v1.22） |
+| [docs/08-开发指南.md](docs/08-开发指南.md) | **开发指南**（开发者第一入口）：目录风险分级、按需文件路由、精确命令、8 条硬约束、禁区、验证要求（事实锚点 v1.28） |
 | [ProjectScore_test/README.md](ProjectScore_test/README.md) | **测试资产中心**：用例编号、九项质量门禁、红线→P0 映射、禁止 mock、单一事实源 fixture、learned 踩坑沉淀 |
 | [docs/00-系统架构设计.md](docs/00-系统架构设计.md) | 现状单机架构与目标集群拓扑、容量推演、ADR、架构风险登记册 |
 | [docs/03-部署与公网发布.md](docs/03-部署与公网发布.md) | 成品发布规划：轻量云 + 端口转发 + Nginx 反代三端 + 成本与风险 |
 | [docs/05-运维手册.md](docs/05-运维手册.md) | 监控指标、告警分级、故障处置 SOP、备份恢复、发布回滚、JWT 轮换 |
-| [web/Agent.md](web/Agent.md) | **工作交接文档**（新会话/新成员第一入口）：三端结构、核心机制、红线规则、常用命令 |
 | [docs/web/01-前端开发文档.md](docs/web/01-前端开发文档.md) | 前端设计思路：路由守卫、状态管理、页面设计、关键交互、构建测试、演示脚本 |
 | [docs/web/02-测试与构建.md](docs/web/02-测试与构建.md) | 前端测试（17 单测）、构建、Vite 代理、排障速查 |
 | [docs/server/01-开发文档.md](docs/server/01-开发文档.md) | 后端设计思路：架构分层、领域模型与状态机、认证权限、评分算法、沙箱方案、DDL、运行测试、多类型项目支持后端设计（§14） |
@@ -37,7 +35,7 @@ project-scoring-system/
 | [CHANGELOG.md](CHANGELOG.md) | 全项目变更记录 |
 
 > **入库口径**（规则见 `.gitignore` 与 `.gitattributes`）：
-> - **入库**：全部源码；全部文档，含根目录两份 `.docx` 与 `docs/` 下所有文档；内嵌主库 `server/data/scoring.mv.db`（clone 即带演示数据）。
+> - **入库**：全部源码；全部文档，含根目录 `.docx` 与 `docs/` 下所有文档；内嵌主库 `server/data/scoring.mv.db`（clone 即带演示数据）。
 > - **丢弃**：依赖与构建产物（`node_modules/`、`dist/`、`target/`、`.hvigor/`）、运行日志、锁/追踪文件、沙箱工作目录（`server/data/projects*`、`sandbox-apps/library-system/data/`）、IDE 与 Office 临时文件（`.idea/`、`.DS_Store`、`~$*`）。
 > - `scoring.mv.db` 每次运行都会变化（二进制 diff，约 80 KB），属预期；要"零数据"启动就删掉它再重启，会自动重建 + 写入种子数据。
 
@@ -71,6 +69,6 @@ npm run dev                  # /api 代理到 http://localhost:8180
 
 ## 版本约定
 
-一天一个版本（v1.0 → v1.1 → v1.2…），同一天的多轮迭代并入当天最高版号，迭代链在 CHANGELOG 条目开头列明。**当前版本 v1.27（2026-12-05）**。需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 CHANGELOG；每轮收尾同步 `AGENTS.md` 事实锚点与 `HANDOVER.md` 快照，避免文档落后代码。
+一天一个版本（v1.0 → v1.1 → v1.2…），同一天的多轮迭代并入当天最高版号，迭代链在 CHANGELOG 条目开头列明。**当前版本 v1.28（2026-12-09）**。需求变更先改 `docs/01-需求文档.md`，再改代码，最后更新 CHANGELOG；每轮收尾同步 `docs/08-开发指南.md` 事实锚点，避免文档落后代码。
 
 质量门禁：`bash scripts/gate-check.sh`（九项统一入口）；CI 配置见 [.cnb.yml](.cnb.yml)（cnb.cool，main PR 快速门禁 / push 完整门禁）。
