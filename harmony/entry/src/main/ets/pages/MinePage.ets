@@ -153,7 +153,11 @@ struct MinePage {
         Text(`我的准确度 u：${this.uText(row)}`)
           .fontSize(13)
           .fontColor(COLOR.textLight)
-        if (row.status === 'FINISHED') {
+        if (row.myTotal === undefined) {
+          Text('（未评分，记 0 分）')
+            .fontSize(12)
+            .fontColor(COLOR.textLight)
+        } else if (row.status === 'FINISHED') {
           Text('（已冻结）')
             .fontSize(12)
             .fontColor(COLOR.textLight)

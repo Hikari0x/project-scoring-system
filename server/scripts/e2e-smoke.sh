@@ -137,6 +137,10 @@ check "用户看不到评测分(无reviewScore字段)" "$REVIEW_HAS" "false"
 
 # ---------- 7. 开启评分（限时）→ 打分 → 关闭 ----------
 say "7. 评分全流程"
+# v1.27：全员评完会自动冻结。本段要验证「手动关闭 + 更新打分 + 回收解耦」，
+# 故先注册一名不评分的学生 stu4，使应评评委（4 人）不会全部评完，项目保持 SCORING。
+code=$(req - POST /api/auth/register '{"username":"stu4_noscore","password":"1234"}')
+check "注册不评分学生 200" "$code" "200"
 DEADLINE=$(date -v+1H +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -d '+1 hour' +%Y-%m-%dT%H:%M:%S)
 code=$(req "$TEACHER" POST "/api/projects/$FIX_ID/open" "{\"deadline\":\"$DEADLINE\"}")
 check "开启评分 200" "$code" "200"

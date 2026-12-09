@@ -59,6 +59,14 @@ public final class ScoreCalculator {
     }
 
     /**
+     * 缺评评委的项目准确度（v1.27）：截止时间到仍未评分的应评评委，该项目 u 记 0 分。
+     * 与 userAccuracy 并列为唯一权威，三端展示一致（Web score.js / 鸿蒙只展示后端下发值）。
+     */
+    public static double unscoredAccuracy() {
+        return 0.0;
+    }
+
+    /**
      * 用户累计准确度 = 参与的所有已结束项目 u 的均值。空列表返回 null。
      */
     public static Double cumulativeAccuracy(List<Double> uList) {

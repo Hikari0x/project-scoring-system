@@ -117,7 +117,8 @@ async function load() {
     queue.value.forEach((p) => {
       if (!scoreForm[p.id]) scoreForm[p.id] = {}
       p.templateItems?.forEach((i) => {
-        if (scoreForm[p.id][i.id] === undefined) scoreForm[p.id][i.id] = i.weight
+        // 参考分是 0~100 的维度打分，不是权重；此前用 i.weight 预填会让不修改就直接保存得到 100 分。
+        if (scoreForm[p.id][i.id] === undefined) scoreForm[p.id][i.id] = null
       })
     })
     loaded.value = true
@@ -128,7 +129,7 @@ async function load() {
 
 async function doScore(p) {
   const items = (p.templateItems || []).map((i) => ({ projectTemplateItemId: i.id, value: scoreForm[p.id][i.id] }))
-  if (items.some((i) => typeof i.value !== 'number' || i.value < 0 || i.value > 100)) {
+  if (items.some((i) => typeof i.value !== 'number' || Number.isNaN(i.value) || i.value < 0 || i.value > 100)) {
     toast('每个维度需为 0~100 的数字', 'error')
     return
   }

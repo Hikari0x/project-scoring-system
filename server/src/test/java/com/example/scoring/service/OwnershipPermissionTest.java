@@ -204,6 +204,7 @@ class OwnershipPermissionTest {
         Project p = project(24L, owner, ProjectStatus.REJECTED);
         p.setReviewNote("旧原因");
         p.setReviewer(adminUser);
+        p.setReviewScore(88.0);
         // 非归属人 403
         assertEquals(403, assertThrows(BusinessException.class,
                 () -> projectService.resubmit(24L, 2L)).getCode());
@@ -211,10 +212,20 @@ class OwnershipPermissionTest {
         assertEquals(ProjectStatus.AWAITING_REVIEW, v.status());
         assertNull(v.reviewNote());
         assertNull(v.reviewerName());
+        assertNull(v.reviewScore(), "重新提交视为新一轮审核，旧参考分应清空");
         // 状态不对 409
         p.setStatus(ProjectStatus.PENDING);
         assertEquals(409, assertThrows(BusinessException.class,
                 () -> projectService.resubmit(24L, 1L)).getCode());
+    }
+
+    @Test
+    @DisplayName("v1.27 审核解耦：SCORING 学生项目仍可打参考分，且不改变评分状态")
+    void auditScoreAllowedOnScoring() {
+        Project p = project(26L, owner, ProjectStatus.SCORING);
+        ProjectView v = projectService.auditScore(26L, reviewRequest(85), 3L);
+        assertEquals(ProjectStatus.SCORING, v.status(), "审核打分不应改变评分状态");
+        assertEquals(85.0, v.reviewScore());
     }
 
     @Test
@@ -259,9 +270,9 @@ class OwnershipPermissionTest {
     }
 
     @Test
-    @DisplayName("自评允许：学生对自己的项目打分不被拒绝（状态前置仅看 SCORING）")
-    void selfScoringAllowed() {
-        // ScoreService.submitScore 只检查状态与维度，不检查归属人；此处确认服务层无归属拦截
+    @DisplayName("计分纯函数不掺权限：computeWeightedTotal 只算分，自评拦截在 submitScore（v1.27，见 V127ScoringRuleTest）")
+    void computeWeightedTotalIsPure() {
+        // 计分是纯函数，与归属无关；禁止自评由 ScoreService.submitScore 前置校验（403），不在计分层
         Project p = project(41L, owner, ProjectStatus.SCORING);
         ProjectTemplateItem dim = new ProjectTemplateItem();
         dim.setId(200L);

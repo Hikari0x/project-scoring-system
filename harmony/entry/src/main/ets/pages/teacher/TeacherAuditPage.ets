@@ -41,7 +41,8 @@ struct TeacherAuditPage {
       this.queue = all.filter((p: ProjectView): boolean => p.status === 'AWAITING_REVIEW');
       this.queue.forEach((p: ProjectView): void => {
         if (!this.inputs[p.id]) {
-          this.inputs[p.id] = (p.templateItems ?? []).map((i: TemplateItemView): string => String(i.weight));
+          // 参考分是 0~100 的维度打分，不是权重；不能用 weight 预填，否则不改就保存会得到 100 分。
+          this.inputs[p.id] = (p.templateItems ?? []).map((i: TemplateItemView): string => '');
         }
       });
     } catch (e) {
@@ -145,7 +146,7 @@ struct TeacherAuditPage {
     }
   }
 
-  private auditCard(item: ProjectView): void {
+  @Builder auditCard(item: ProjectView) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
         Text(item.title)

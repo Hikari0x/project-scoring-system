@@ -244,6 +244,9 @@ class ApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"deadline\":null}"))
                 .andExpect(status().isOk());
 
+        // v1.27：保留一名不评分的学生，使「全员评完」不成立，项目维持 SCORING 以验证实时 F；
+        // 该学生同时用于验证项目结束后缺评扣分（u=0）。
+        register("u_no_score", "1234");
         String u1 = register("u_score1", "1234");
         String u2 = register("u_score2", "1234");
 
@@ -301,20 +304,25 @@ class ApiIntegrationTest {
         MvcResult rankR = mvc.perform(get("/api/users/ranking").header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk()).andReturn();
         JsonNode ranks = body(rankR).path("data");
-        assertEquals(2, ranks.size(), "两名打分用户都应进入排名");
+        assertEquals(3, ranks.size(), "两名打分用户 + 一名缺评用户都应进入排名");
         double u2acc = 100 - Math.abs(t2 - f);
-        boolean foundU1 = false, foundU2 = false;
+        boolean foundU1 = false, foundU2 = false, foundNoScore = false;
         for (JsonNode r : ranks) {
             double acc = r.path("accuracy").asDouble();
-            if (Math.abs(acc - u1acc) < 0.001) {
+            String name = r.path("name").asText();
+            if ("u_score1".equals(name) && Math.abs(acc - u1acc) < 0.001) {
                 foundU1 = true;
             }
-            if (Math.abs(acc - u2acc) < 0.001) {
+            if ("u_score2".equals(name) && Math.abs(acc - u2acc) < 0.001) {
                 foundU2 = true;
+            }
+            if ("u_no_score".equals(name) && Math.abs(acc - 0.0) < 0.001) {
+                foundNoScore = true; // v1.27 缺评扣分：u=0
             }
             assertTrue(r.has("name") && !r.has("username"), "排名行字段应为 name");
         }
         assertTrue(foundU1 && foundU2, "u1/u2 都应出现在排名中");
+        assertTrue(foundNoScore, "v1.27：缺评评委 u_no_score 应记 0 分");
     }
 
     @Test
@@ -329,7 +337,8 @@ class ApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"deadline\":null}"))
                 .andExpect(status().isOk());
 
-        // 一位用户先打分，使项目有 F 可算
+        // 一位用户先打分，使项目有 F 可算；另留一名不评分学生避免全员评完自动冻结
+        register("u_reopen_noscore", "1234");
         String scorer = register("u_reopen_scorer", "1234");
         int[] values = new int[dims.size()];
         java.util.Arrays.fill(values, 80);
@@ -367,6 +376,45 @@ class ApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"deadline\":\"2000-01-01T00:00:00\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("TC-SEC-AUTH-003 教师账号管理：仅管理员可列表/创建，普通教师 403（v1.26）")
+    void teacherAccountsRequireAdmin() throws Exception {
+        String admin = token("lht", "123456");
+
+        // 管理员创建一名普通教师：角色 TEACHER，但 admin=false
+        mvc.perform(post("/api/teacher/accounts")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"t_plain\",\"password\":\"1234\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("TEACHER"))
+                .andExpect(jsonPath("$.data.admin").value(false));
+
+        String plain = token("t_plain", "1234");
+        // 普通教师既不能查看教师列表，也不能创建教师账号
+        mvc.perform(get("/api/teacher/accounts")
+                        .header("Authorization", "Bearer " + plain))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message", containsString("管理员")));
+        mvc.perform(post("/api/teacher/accounts")
+                        .header("Authorization", "Bearer " + plain)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"t_forbidden\",\"password\":\"1234\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message", containsString("管理员")));
+
+        // 越权创建未生效：该账号仍然无法登录
+        mvc.perform(post("/api/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"t_forbidden\",\"password\":\"1234\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // 管理员列表仍可用
+        mvc.perform(get("/api/teacher/accounts")
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk());
     }
 
     // ---------- 请求体 ----------

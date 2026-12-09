@@ -55,6 +55,10 @@ public class ProjectImportService {
     @Value("${app.run.data-dir:./data/projects}")
     private String dataDir;
 
+    /** v1.27：学生提交即评分，默认评分时长（小时）。 */
+    @Value("${app.scoring.default-duration-hours:168}")
+    private long defaultDurationHours;
+
     public ProjectImportService(ProjectRepository projectRepository,
                                 UserRepository userRepository,
                                 ScoreTemplateRepository templateRepository,
@@ -75,11 +79,15 @@ public class ProjectImportService {
     }
 
     /**
-     * 学生提交项目（v1.22）：与教师导入同流程，但归属人为学生、初始状态为待审核。
+     * 学生提交项目（v1.22 归属 / v1.27 提交即评分）：与教师导入同流程，归属人为学生，
+     * clone 成功后立即进入 SCORING，截止时间 = now + app.scoring.default-duration-hours。
+     * 审核流程从评分主链路解耦（AWAITING_REVIEW/REJECTED 保留为可选质量标记）。
      */
     @Transactional
     public Project submitStudentProject(ImportProjectRequest request, Long studentId) {
-        return importProject(request, studentId, ProjectStatus.AWAITING_REVIEW);
+        Project p = importProject(request, studentId, ProjectStatus.SCORING);
+        p.setScoringDeadline(LocalDateTime.now().plusHours(defaultDurationHours));
+        return projectRepository.save(p);
     }
 
     private Project importProject(ImportProjectRequest request, Long userId, ProjectStatus initialStatus) {

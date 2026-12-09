@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 评分服务：按维度提交/更新打分、我的得分（行 + 累计）、项目评分明细（教师）。
@@ -65,8 +66,15 @@ public class ScoreService {
     public ScoreView submitScore(Long projectId, List<ScoreItemRequest> items, Long userId) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new BusinessException(404, "项目不存在"));
+        // 直接打分的客户端可能不先访问列表/详情；此处必须自己触发懒到期，
+        // 否则截止时间已过但尚未被其他入口过期时，仍可绕过状态检查提交评分。
+        projectService.expireIfNeeded(project);
         if (project.getStatus() != ProjectStatus.SCORING) {
             throw new BusinessException(409, "当前项目「" + statusText(project.getStatus()) + "」，不可打分");
+        }
+        // v1.27：禁止自评——归属人（学生或教师）不能给自己的项目打分
+        if (project.getPublisher() != null && project.getPublisher().getId().equals(userId)) {
+            throw new BusinessException(403, "不能给自己的项目打分");
         }
 
         double total = projectService.computeWeightedTotal(project, items, "打分");
@@ -97,6 +105,9 @@ public class ScoreService {
             si.setValue(values.get(d.getId()));
             scoreItemRepository.save(si);
         }
+
+        // v1.27：全员评完即冻结（全体 STUDENT 评委排除归属人均已评分）
+        projectService.finishIfAllJudged(project);
 
         return toScoreView(saved);
     }
@@ -136,6 +147,28 @@ public class ScoreService {
             }
             rows.add(new UserProjectRow(p.getId(), p.getTitle(), p.getStatus(),
                     s.getTotalScore(), myItems(s), f, u));
+        }
+
+        // v1.27 缺评扣分：FINISHED 项目中我是应评评委但未评分的，u 记 0 分并入累计
+        List<Project> finished = projectRepository.findByStatus(ProjectStatus.FINISHED);
+        Set<Long> myScoredProjectIds = myScores.stream()
+                .map(s -> s.getProject().getId())
+                .collect(java.util.stream.Collectors.toSet());
+        boolean isStudent = userRepository.findById(userId)
+                .map(u -> u.getRole() == com.example.scoring.domain.UserRole.STUDENT)
+                .orElse(false);
+        for (Project p : finished) {
+            if (!isStudent || myScoredProjectIds.contains(p.getId())) {
+                continue;
+            }
+            if (!projectService.eligibleJudgeIds(p).contains(userId)) {
+                continue; // 非应评评委（如归属人本人 / 教师）不扣分
+            }
+            Double f = ScoreCalculator.finalScore(scoreRepository.findByProjectId(p.getId()).stream()
+                    .map(Score::getTotalScore).toList());
+            rows.add(new UserProjectRow(p.getId(), p.getTitle(), p.getStatus(),
+                    null, List.of(), f, ScoreCalculator.unscoredAccuracy()));
+            uList.add(ScoreCalculator.unscoredAccuracy());
         }
 
         MySummary summary = new MySummary(uList.size(), ScoreCalculator.cumulativeAccuracy(uList));

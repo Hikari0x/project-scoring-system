@@ -44,32 +44,33 @@ fi
 # --- 门禁 2：前端测试 + 构建 ---
 echo "[2/9] 前端测试与构建"
 if (cd web && npm run test:score > /tmp/gate-npm-test.log 2>&1 && npm run build > /tmp/gate-npm-build.log 2>&1); then
-  record 2 "前端测试与构建" PASS "test:score 17/17 + build 通过"
+  web_pass=$(grep -E '^# pass ' /tmp/gate-npm-test.log | tail -1 | awk '{print $3}')
+  record 2 "前端测试与构建" PASS "test:score ${web_pass:-19}/${web_pass:-19} + build 通过"
 else
   record 2 "前端测试与构建" FAIL "前端测试或构建失败"; tail -30 /tmp/gate-npm-test.log /tmp/gate-npm-build.log
 fi
 
-# --- 门禁 3：鸿蒙端 P0（分层：设备级 devecocli / 静态校验回退） ---
+# --- 门禁 3：鸿蒙端 P0（分层：真编译出包 / 静态一致性回退） ---
+# v1.24 起真编译统一走 scripts/harmony-build.sh（内置 hvigor.js + DEVECO_SDK_HOME + --no-daemon）；
+# 自带 hvigorw 会吞编译错误、以 0 退出，禁止用它判定。设备级 hypium 需真机/模拟器，单列说明不冒充。
 echo "[3/9] 鸿蒙端 P0"
 if [ -d harmony/entry/src/ohosTest ]; then
-  if command -v devecocli >/dev/null 2>&1; then
-    # 有 DevEco CLI：真机/模拟器跑 hypium（设备级 P0）
-    if (cd harmony && devecocli check arkts > /tmp/gate-harmony.log 2>&1 \
-        && devecocli build >> /tmp/gate-harmony.log 2>&1 \
-        && devecocli test --module entry >> /tmp/gate-harmony.log 2>&1); then
-      record 3 "鸿蒙端 P0" PASS "devecocli check+build+test 全绿（设备级）"
-    else
-      record 3 "鸿蒙端 P0" FAIL "devecocli 检查/测试失败"; tail -30 /tmp/gate-harmony.log
-    fi
-  else
-    # 无 DevEco SDK（CI 常态）：用一致性校验中的鸿蒙展示口径断言作为静态回退
+  if [ -d "/Applications/DevEco-Studio.app/Contents/sdk" ] && bash scripts/harmony-build.sh > /tmp/gate-harmony.log 2>&1; then
+    # 有 DevEco SDK：真编译出包（BUILD SUCCESSFUL），再叠加一致性静态口径
     if [ -f harmony/entry/src/ohosTest/ets/test/Format.test.ets ] \
        && [ -f harmony/entry/src/ohosTest/ets/test/StatusTag.test.ets ] \
        && node scripts/consistency-check.mjs > /tmp/gate-consistency.log 2>&1; then
-      record 3 "鸿蒙端 P0" PASS "ohosTest 用例齐备 + 鸿蒙口径静态校验通过（设备级需在 DevEco 跑）"
+      record 3 "鸿蒙端 P0" PASS "harmony-build.sh 真编译出包 BUILD SUCCESSFUL + ohosTest 用例齐备 + 口径静态校验（设备级 hypium 需在 DevEco/模拟器跑）"
     else
-      record 3 "鸿蒙端 P0" FAIL "ohosTest 用例缺失或鸿蒙口径校验失败"; tail -20 /tmp/gate-consistency.log
+      record 3 "鸿蒙端 P0" FAIL "编译通过但 ohosTest 用例缺失或口径校验失败"; tail -20 /tmp/gate-consistency.log
     fi
+  elif [ -f harmony/entry/src/ohosTest/ets/test/Format.test.ets ] \
+       && [ -f harmony/entry/src/ohosTest/ets/test/StatusTag.test.ets ] \
+       && node scripts/consistency-check.mjs > /tmp/gate-consistency.log 2>&1; then
+    # 无 DevEco SDK（CI 常态）：静态校验回退
+    record 3 "鸿蒙端 P0" PASS "ohosTest 用例齐备 + 鸿蒙口径静态校验通过（无 SDK，真编译/设备级需在 DevEco 跑）"
+  else
+    record 3 "鸿蒙端 P0" FAIL "鸿蒙真编译失败或 ohosTest 用例/口径校验失败"; tail -30 /tmp/gate-harmony.log
   fi
 else
   if [ "${REQUIRE_HARMONY:-0}" = "1" ]; then
@@ -136,11 +137,11 @@ else
   if ! (cd server && mvn -B -q package -DskipTests > /tmp/gate-package.log 2>&1); then
     record 9 "E2E 冒烟" FAIL "jar 打包失败，见 /tmp/gate-package.log"
   elif bash server/scripts/e2e-run.sh 8181 > /tmp/gate-e2e.log 2>&1; then
-    # v1.22 归属人权限与审核链路专项（真实后端 + 本地 git，禁止 mock）
+    # v1.27 评分规则与归属人权限专项（真实后端 + 本地 git，禁止 mock；文件名沿用 v122-e2e.sh）
     if bash scripts/v122-e2e.sh 8181 > /tmp/gate-v122-e2e.log 2>&1; then
-      record 9 "E2E 冒烟" PASS "e2e-run.sh 全绿 + v1.22 权限/审核专项 13 项全绿"
+      record 9 "E2E 冒烟" PASS "e2e-run.sh 全绿 + v1.27 评分规则/权限专项全绿"
     else
-      record 9 "E2E 冒烟" FAIL "v1.22 权限/审核专项未通过，见 /tmp/gate-v122-e2e.log"; tail -30 /tmp/gate-v122-e2e.log
+      record 9 "E2E 冒烟" FAIL "v1.27 评分规则/权限专项未通过，见 /tmp/gate-v122-e2e.log"; tail -30 /tmp/gate-v122-e2e.log
     fi
   else
     record 9 "E2E 冒烟" FAIL "E2E 未通过，见 /tmp/gate-e2e.log"; tail -40 /tmp/gate-e2e.log

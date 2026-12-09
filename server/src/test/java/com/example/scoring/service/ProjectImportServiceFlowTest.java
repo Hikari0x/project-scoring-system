@@ -62,6 +62,7 @@ class ProjectImportServiceFlowTest {
         service = new ProjectImportService(projectRepository, userRepository, templateRepository,
                 templateItemRepository, projectTemplateItemRepository, new DockerfileGenerator());
         ReflectionTestUtils.setField(service, "dataDir", tempDir.resolve("projects").toString());
+        ReflectionTestUtils.setField(service, "defaultDurationHours", 168L);
         idSeq = new AtomicLong(100);
         // save 给 project 分配自增 id（模拟 JPA 生成），否则 workspace 路径无 id
         when(projectRepository.save(any(Project.class))).thenAnswer(inv -> {
@@ -93,6 +94,23 @@ class ProjectImportServiceFlowTest {
         assertNull(p.getRunCommand()); // v1.15：Git 导入不生成启动命令
         assertTrue(Files.isDirectory(tempDir.resolve("projects").resolve(String.valueOf(p.getId())).resolve("workspace")));
         verify(projectTemplateItemRepository).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("v1.27 学生提交即评分：真实 git clone 后状态 SCORING 且截止时间自动设置")
+    void submitStudentProject_autoStartScoring() throws Exception {
+        User student = new User();
+        student.setId(1L);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(student));
+        Path repo = makeGitRepo("student-submit", "学生提交的真实本地仓库。");
+        ImportProjectRequest req = new ImportProjectRequest(repo.toString(), null, null, null, 7L, null);
+
+        Project p = service.submitStudentProject(req, 1L);
+
+        assertEquals(ProjectStatus.SCORING, p.getStatus(), "学生项目提交后应立即进入评分中");
+        assertTrue(p.getScoringDeadline() != null, "应自动设置评分截止时间");
+        assertTrue(p.getScoringDeadline().isAfter(java.time.LocalDateTime.now()), "截止时间应晚于当前时间");
+        assertEquals(1L, p.getPublisher().getId().longValue(), "归属人应为提交学生");
     }
 
     @Test

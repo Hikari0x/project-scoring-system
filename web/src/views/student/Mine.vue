@@ -41,7 +41,8 @@
             <td class="num mono">{{ fmtF(row.F) }}</td>
             <td class="num mono">
               {{ row.u == null ? '—' : row.u.toFixed(1) }}
-              <span v-if="row.u != null" class="text-muted note">（相差 {{ gap(row) }} 分）</span>
+              <span v-if="row.myTotal == null" class="text-muted note">（未评分，记 0 分）</span>
+              <span v-else-if="row.u != null" class="text-muted note">（相差 {{ gap(row) }} 分）</span>
             </td>
           </tr>
         </tbody>
@@ -54,7 +55,7 @@
     </div>
 
     <div class="hint text-muted">
-      注：评分中项目显示的是实时 F 与 u（仅本人可见，随他人打分变化）；已结束项目数值冻结。累计准确度只统计你本人参与过的项目。
+      注：评分中项目显示实时 F 与 u（仅本人可见，随他人打分变化）；已结束项目数值冻结。累计准确度统计你作为评委的所有项目，其中到期未评分的项目按 0 分计入（v1.27）。
     </div>
   </AppLayout>
 </template>

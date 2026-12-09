@@ -4,7 +4,7 @@
       <div class="brand">项目评分系统</div>
       <nav>
         <router-link
-          v-for="m in menus"
+          v-for="m in visibleMenus"
           :key="m.path"
           :to="m.path"
           class="menu-item"
@@ -48,6 +48,12 @@ const user = useUserStore()
 const menuOpen = ref(false) // ≤1024px 时侧栏为抽屉，汉堡按钮开合
 const roleText = computed(() => (user.role === 'teacher' ? '教师' : '学生'))
 const userName = computed(() => user.currentUser?.username || '')
+// 教师账号管理仅管理员可见（v1.26，体验层；后端 requireAdmin 才是权威）
+const visibleMenus = computed(() =>
+  user.currentUser?.admin === true
+    ? props.menus
+    : props.menus.filter((m) => m.path !== '/teacher/teachers')
+)
 
 // 路由切换后自动收起抽屉，避免遮住新页面内容
 watch(() => route.path, () => {

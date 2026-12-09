@@ -127,10 +127,12 @@
   "code": 0, "message": "success",
   "data": {
     "token": "eyJhbGciOiJIUzUxMiJ9...",
-    "user": { "id": 1, "username": "lht", "name": "教师", "role": "TEACHER" }
+    "user": { "id": 1, "username": "lht", "name": "教师", "role": "TEACHER", "admin": true }
   }
 }
 ```
+
+`user.admin`（v1.23）：后端按 `app.admin.username` 判定的管理员标识，仅用于前端按钮显隐；**权限权威仍在后端 `AdminPolicy`**，前端不可据此放行操作。
 
 **错误**：`401` 账号不存在/密码错误；`400` 密码校验不通过或 role 取值非法；`403` 身份与账号不匹配（如教师账号选了“学生”身份）。
 
@@ -280,11 +282,11 @@
 
 **错误**：`409` 仅「已导入/评测中」可评测；`400` 维度未覆盖/分值越界。
 
-### 2.2.2 POST /api/student/projects/import（STUDENT，v1.22）
+### 2.2.2 POST /api/student/projects/import（STUDENT，v1.22 / v1.27 变更）
 
-学生提交自己的 Git 项目：与教师导入同流程（clone → 识别 → 维度快照），但 `status=AWAITING_REVIEW`，`publisher` = 当前学生；**不进入评分列表**，其他学生不可见。请求体与 [2.2](#22-post-apiteacherprojectsimportteacher) 相同（repoUrl / title / description / demoUrl / templateId / weights）。
+学生提交自己的 Git 项目：与教师导入同流程（clone → 识别 → 维度快照），`publisher` = 当前学生。**v1.27 变更**：clone 成功后 `status=SCORING`，**立即进入评分列表、其他同学可立刻打分**；`scoringDeadline = now + app.scoring.default-duration-hours`（默认 168h，教师可后续修改）。审核动作从评分主链路解耦，不再阻断。请求体与 [2.2](#22-post-apiteacherprojectsimportteacher) 相同（repoUrl / title / description / demoUrl / templateId / weights）。
 
-**成功 200**：`Project`（status=AWAITING_REVIEW）。**错误**：`400` 权重/克隆失败；`404` 模板不存在。
+**成功 200**：`Project`（status=SCORING，含 scoringDeadline）。**错误**：`400` 权重/克隆失败；`404` 模板不存在。
 
 ### 2.3.1 POST /api/projects/{id}/audit-score（TEACHER，v1.22）
 
@@ -384,7 +386,12 @@
 
 ### 3.1 POST /api/scores（登录）
 
-提交/更新维度打分（教师与用户均可，**计入 F**）。仅限 SCORING 项目；同一用户对同一项目唯一，重复提交 = 更新。
+提交/更新维度打分（教师与学生均可，**计入 F**）。仅限 SCORING 项目；同一用户对同一项目唯一，重复提交 = 更新。
+
+**v1.27 规则**：
+- **禁止自评**：当前用户是项目归属人（`publisher_id`）时返回 `403「不能给自己的项目打分」`；
+- **全员评完自动冻结**：本次提交后若全体应评评委（全部 STUDENT，排除归属人）均已评分，项目立即转 `FINISHED`、F 冻结公布（响应仍返回本次 Score，项目状态可在下一次列表/详情看到）；
+- **缺评扣分**：截止到期仍有未评评委时，按已收到评分算 F 冻结，未评分的应评评委该项目 u 记 0 分（在「我的得分」与全员排名体现）。
 
 **请求体**
 
@@ -406,7 +413,7 @@
             "updatedAt": "2026-11-03T12:00:00" } }
 ```
 
-**错误**：`409` 项目非「评分中」不可打分；`400` 维度未覆盖/分值 0~100 越界；`404` 项目不存在。
+**错误**：`403` 自评（当前用户 = 归属人，v1.27）；`409` 项目非「评分中」不可打分；`400` 维度未覆盖/分值 0~100 越界；`404` 项目不存在。
 
 ### 3.2 GET /api/projects/{projectId}/scores（TEACHER）
 
@@ -455,13 +462,13 @@
 ] }
 ```
 
-### 4.3 GET /api/teacher/accounts（TEACHER）
+### 4.3 GET /api/teacher/accounts（管理员）
 
-教师账号列表。**响应 `data`**：`[{id, username, name, role, createdAt}]`（不含密码）。
+教师账号列表，**仅管理员可用**（v1.26；普通教师返回 403 "只有管理员可以管理教师账号"）。**响应 `data`**：`[{id, username, name, role, createdAt}]`（不含密码）。
 
-### 4.4 POST /api/teacher/accounts（TEACHER）
+### 4.4 POST /api/teacher/accounts（管理员）
 
-创建新教师（仅初始教师登录后可用）。
+创建教师账号，**仅管理员可用**（v1.26；普通教师返回 403，越权创建不会生效）。教师账号由管理员开设，普通教师只管理学生。
 
 **请求体**：同 1.2 注册体（username ≤20 唯一、password 4~20、name）。
 

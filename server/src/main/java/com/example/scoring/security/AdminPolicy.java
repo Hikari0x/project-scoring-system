@@ -39,6 +39,7 @@ public class AdminPolicy {
     /** 当前用户是否可删除给定归属人的项目：本人，或管理员。 */
     public boolean canDelete(Long publisherId) {
         LoginUser current = SecurityUtils.currentUser();
-        return isAdmin(current) || (publisherId != null && publisherId.equals(current.getId()));
+        return isAdmin(current)
+                || (current != null && publisherId != null && publisherId.equals(current.getId()));
     }
 }

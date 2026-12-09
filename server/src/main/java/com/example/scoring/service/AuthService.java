@@ -8,7 +8,9 @@ import com.example.scoring.dto.LoginRequest;
 import com.example.scoring.dto.LoginResponse;
 import com.example.scoring.dto.RegisterRequest;
 import com.example.scoring.dto.UserView;
+import com.example.scoring.security.AdminPolicy;
 import com.example.scoring.security.JwtUtil;
+import com.example.scoring.security.LoginUser;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,11 +30,14 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final AdminPolicy adminPolicy;
 
-    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil) {
+    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                       JwtUtil jwtUtil, AdminPolicy adminPolicy) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
+        this.adminPolicy = adminPolicy;
     }
 
     public LoginResponse login(LoginRequest request) {
@@ -81,7 +86,7 @@ public class AuthService {
     @Transactional
     public UserView createTeacher(RegisterRequest request) {
         User user = createUser(request.username(), request.password(), UserRole.TEACHER);
-        return UserView.from(user);
+        return toView(user);
     }
 
     private User createUser(String username, String rawPassword, UserRole role) {
@@ -100,6 +105,10 @@ public class AuthService {
 
     private LoginResponse toLoginResponse(User user) {
         String token = jwtUtil.generateToken(user);
-        return new LoginResponse(token, UserView.from(user));
+        return new LoginResponse(token, toView(user));
+    }
+
+    private UserView toView(User user) {
+        return UserView.from(user, adminPolicy.isAdmin(LoginUser.from(user)));
     }
 }

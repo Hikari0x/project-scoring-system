@@ -109,7 +109,7 @@
 | PROJ-007 | POST /api/projects/{id}/stop | 业务接口 |
 | PROJ-008 | GET /api/projects/{id}/run/** | 查询接口（公开） |
 | PROJ-009 | GET /api/templates | 查询接口 |
-| SCORE-001 | POST /api/scores | 业务接口 |
+| SCORE-001 | POST /api/scores | 业务接口（v1.27：禁止自评 403；全员评完自动冻结；缺评到期 u=0） |
 | SCORE-002 | GET /api/projects/{projectId}/scores | 查询接口 |
 | SCORE-003 | GET /api/projects/{projectId}/my-score | 查询接口 |
 | USER-001 | GET /api/users/me/score | 查询接口 |
@@ -377,15 +377,15 @@ PROJ-001、PROJ-008、PROJ-009、SCORE-002、SCORE-003、USER-001、USER-002、U
 
 ## 6.17 USER-003 教师列表
 
-- 说明：教师账号列表。
-- 使用方式：GET `/api/teacher/accounts`（TEACHER）
+- 说明：教师账号列表，仅管理员可用（v1.26；普通教师 403）。
+- 使用方式：GET `/api/teacher/accounts`（管理员 / TEACHER）
 - 请求字段：无。
 - 响应字段：`[{id, username, name, role, createdAt}]`（不含密码）。
 
 ## 6.18 USER-004 创建教师
 
-- 说明：创建新教师（仅教师）。
-- 使用方式：POST `/api/teacher/accounts`（TEACHER）
+- 说明：创建教师账号，仅管理员可用（v1.26；普通教师 403）。
+- 使用方式：POST `/api/teacher/accounts`（管理员 / TEACHER）
 - 请求字段：同 AUTH-002（username 唯一、password 4~20、name）。
 - 响应字段：`{id, username, name, role:"TEACHER", createdAt}`。
 - 案例：

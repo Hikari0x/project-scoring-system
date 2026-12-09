@@ -28,13 +28,16 @@ public class RankingService {
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
     private final ScoreRepository scoreRepository;
+    private final ProjectService projectService;
 
     public RankingService(UserRepository userRepository,
                           ProjectRepository projectRepository,
-                          ScoreRepository scoreRepository) {
+                          ScoreRepository scoreRepository,
+                          ProjectService projectService) {
         this.userRepository = userRepository;
         this.projectRepository = projectRepository;
         this.scoreRepository = scoreRepository;
+        this.projectService = projectService;
     }
 
     @Transactional(readOnly = true)
@@ -48,18 +51,22 @@ public class RankingService {
         for (User u : userRepository.findByRole(UserRole.STUDENT)) {
             List<Double> uList = new ArrayList<>();
             for (Project p : rankedProjects) {
-                scoreRepository.findByProjectIdAndUserId(p.getId(), u.getId())
-                        .ifPresent(rec -> {
-                            List<Double> projectTotals = scoreRepository
-                                    .findByProjectId(p.getId()).stream()
-                                    .map(Score::getTotalScore)
-                                    .toList();
-                            Double f = ScoreCalculator.finalScore(projectTotals);
-                            Double accuracy = ScoreCalculator.userAccuracy(rec.getTotalScore(), f);
-                            if (accuracy != null) {
-                                uList.add(accuracy);
-                            }
-                        });
+                var myScore = scoreRepository.findByProjectIdAndUserId(p.getId(), u.getId());
+                List<Double> projectTotals = scoreRepository
+                        .findByProjectId(p.getId()).stream()
+                        .map(Score::getTotalScore)
+                        .toList();
+                Double f = ScoreCalculator.finalScore(projectTotals);
+                if (myScore.isPresent()) {
+                    Double accuracy = ScoreCalculator.userAccuracy(myScore.get().getTotalScore(), f);
+                    if (accuracy != null) {
+                        uList.add(accuracy);
+                    }
+                } else if (p.getStatus() == ProjectStatus.FINISHED
+                        && projectService.eligibleJudgeIds(p).contains(u.getId())) {
+                    // v1.27 缺评扣分：已结束项目中我是应评评委但未评分 → u=0，计入累计
+                    uList.add(ScoreCalculator.unscoredAccuracy());
+                }
             }
             Double acc = ScoreCalculator.cumulativeAccuracy(uList);
             result.add(new RankingRow(u.getId(), u.getName(), uList.size(), acc));

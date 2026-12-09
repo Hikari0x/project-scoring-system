@@ -97,6 +97,18 @@
       "name": "空评分 F 为 null 不出现 NaN",
       "scores": [],
       "expectedF": null
+    },
+    {
+      "id": "TC-CONS-ALG-009",
+      "name": "v1.27 缺评评委项目 u 记 0 分",
+      "unscored": true,
+      "expectedUnscoredU": 0
+    },
+    {
+      "id": "TC-CONS-ALG-010",
+      "name": "v1.27 缺评 u=0 计入累计拉低：99/97/98/0 → 73.5",
+      "uList": [99, 97, 98, 0],
+      "expectedCumulativeU": 73.5
     }
   ],
   "display": [

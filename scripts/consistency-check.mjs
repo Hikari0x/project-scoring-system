@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  weightedTotal, finalScore, userAccuracy, cumulativeAccuracy, round,
+  weightedTotal, finalScore, userAccuracy, cumulativeAccuracy, unscoredAccuracy, round,
 } from '../web/src/lib/score.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,6 +43,8 @@ for (const v of fx.vectors) {
     actual = userAccuracy(v.myScore, v.f); expected = v.expectedU;
   } else if ('expectedCumulativeU' in v) {
     actual = cumulativeAccuracy(v.uList); expected = v.expectedCumulativeU;
+  } else if ('expectedUnscoredU' in v) {
+    actual = unscoredAccuracy(); expected = v.expectedUnscoredU;
   }
   ok(v.id, Object.is(actual, expected), `expected=${expected} actual=${actual}`);
 }
@@ -88,9 +90,12 @@ ok('TC-CONS-FMTSCORE', format.includes('v.toFixed(1)'), 'Format.fmtScore 用 toF
 // ---- 3. 后端与 Web 公式同源（静态锚点）----
 console.log('\n[3] 后端 ScoreCalculator 与 Web 公式同源');
 const javaCalc = read(path.join(ROOT, 'server/src/main/java/com/example/scoring/algorithm/ScoreCalculator.java'));
-for (const fn of ['weightedTotal', 'finalScore', 'userAccuracy', 'cumulativeAccuracy']) {
+for (const fn of ['weightedTotal', 'finalScore', 'userAccuracy', 'unscoredAccuracy', 'cumulativeAccuracy']) {
   ok(`TC-CONS-JAVA-${fn}`, javaCalc.includes(fn), `后端存在 ${fn}`);
 }
+ok('TC-CONS-V127-UNSCORED', javaCalc.includes('unscoredAccuracy')
+  && read(path.join(ROOT, 'web/src/lib/score.js')).includes('unscoredAccuracy'),
+  'v1.27 缺评 u=0 三端口径同源（后端纯函数 + Web 对照副本）');
 ok('TC-ALG-ALG-001-java', /Math\.max\(0\.0/.test(javaCalc), 'u 下限 max(0,·)');
 ok('TC-CONS-FORMULA', read(path.join(ROOT, 'web/src/lib/score.js')).includes('Math.max(0, 100 - Math.abs'), 'Web u 下限');
 

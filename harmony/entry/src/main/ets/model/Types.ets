@@ -9,6 +9,7 @@ export interface UserView {
   username: string;
   name: string;
   role: string; // TEACHER / STUDENT
+  admin?: boolean; // 由后端按 app.admin.username 下发，仅用于入口显隐（v1.26）
 }
 
 /** 登录 / 注册响应：JWT + 用户信息 */
@@ -194,6 +195,11 @@ export interface OpenScoringRequest {
   deadline?: string;
 }
 
+/** 审核驳回请求（对应后端 RejectRequest）：驳回原因必填（v1.22） */
+export interface RejectRequest {
+  reason: string;
+}
+
 /** HTTP 请求体联合类型（HttpUtil RequestOptions.body） */
 export type RequestBody =
   LoginRequest |
@@ -201,4 +207,5 @@ export type RequestBody =
   ImportProjectRequest |
   ReviewRequest |
   OpenScoringRequest |
-  SubmitScoreRequest;
+  SubmitScoreRequest |
+  RejectRequest;

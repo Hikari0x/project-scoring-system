@@ -386,7 +386,10 @@ struct TeacherWorkbenchPage {
           Blank()
           ActionChip({ chipLabel: '待审核', onChipTap: () => { this.openAudit(); } })
           ActionChip({ chipLabel: '学生得分', onChipTap: () => { this.openRanking(); } })
-          ActionChip({ chipLabel: '教师账号', onChipTap: () => { this.openAccounts(); } })
+          // 教师账号管理仅管理员可见（v1.26；真实权限由后端 requireAdmin 判定）
+          if (AuthStore.currentUser?.admin === true) {
+            ActionChip({ chipLabel: '教师账号', onChipTap: () => { this.openAccounts(); } })
+          }
         }
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 8 })

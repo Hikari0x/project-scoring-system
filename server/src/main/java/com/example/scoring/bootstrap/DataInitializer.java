@@ -32,7 +32,9 @@ import java.util.Map;
  * 2. 预置 5 套评分模板（score_templates 为空时写入）：通用Web/小程序/桌面/算法/静态站。
  * 3. 内置测试项目：文字版交互式图书管理系统（内置源码位于 sandbox-apps/library-system，
  *    未导入同 repoUrl 项目时写入）：已通过内部评测（reviewScore 隐藏），可直接运行测试。
- * 4. 演示数据（app.seed.demo=true 时写入，E2E/单测关闭）：10 位演示学生 demo01~demo10（密码 123456）。
+ * 4. 演示数据（app.seed.demo=true 时写入，E2E/单测关闭，v1.25）：
+ *    3 位体验教师 teacher01~teacher03（TEACHER）+ 3 位体验学生 student01~student03（STUDENT），
+ *    密码均 123456；历史 demo01~demo10 不再新增（旧库保留）。
  *    v1.15 起不再播种演示项目——项目仅保留内置图书系统，其余由教师导入 Git 仓库评分。
  */
 @Component
@@ -223,28 +225,46 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * 演示数据：
-     * - 10 位演示学生 demo01~demo10（密码 123456），可直接登录体验打分/我的得分；
+     * 演示数据（v1.25 账号体系）：
+     * - 3 位体验教师 teacher01~teacher03（TEACHER，密码 123456），体验教师端全流程；
+     * - 3 位体验学生 student01~student03（STUDENT，密码 123456），体验学生端打分/提交项目。
      * - v1.15 起不再播种演示项目——项目只保留内置图书系统一个，其余一律由教师导入
      *   Git 仓库（在线运行由远程仓库承担，本地只评分）。
-     * 幂等：demo01 已存在则跳过；E2E / 集成测试用 app.seed.demo=false 关闭，避免污染断言。
+     * 幂等：逐个账号 findByUsername 判断，已存在则不重复创建（旧库有 demo01 也不会阻断新账号播种）。
+     * E2E / 集成测试用 app.seed.demo=false 关闭，避免污染断言。
      */
     private void seedDemoData() {
-        if (!demoSeedEnabled || userRepository.findByUsername("demo01").isPresent()) {
+        if (!demoSeedEnabled) {
             return;
         }
 
-        // 10 位演示学生（登录账号，评分数据由真实打分产生）
-        for (int i = 1; i <= 10; i++) {
-            User u = new User();
-            u.setUsername(String.format("demo%02d", i));
-            u.setPassword(passwordEncoder.encode("123456"));
-            u.setName(String.format("演示学生%02d", i));
-            u.setRole(UserRole.STUDENT);
-            u.setCreatedAt(LocalDateTime.now().minusDays(20));
-            userRepository.save(u);
+        int created = 0;
+        // 3 位体验教师（非管理员，权限等同普通教师）
+        for (int i = 1; i <= 3; i++) {
+            created += seedDemoUser(String.format("teacher%02d", i), String.format("体验教师%02d", i), UserRole.TEACHER);
+        }
+        // 3 位体验学生
+        for (int i = 1; i <= 3; i++) {
+            created += seedDemoUser(String.format("student%02d", i), String.format("体验学生%02d", i), UserRole.STUDENT);
         }
 
-        log.info("初始化演示数据：10 位用户（demo01~demo10 / 123456）");
+        if (created > 0) {
+            log.info("初始化演示数据：新建 {} 个账号（teacher01~03 / student01~03 / 123456）", created);
+        }
+    }
+
+    /** 单个体验账号播种：已存在则跳过，返回是否新建。 */
+    private int seedDemoUser(String username, String name, UserRole role) {
+        if (userRepository.findByUsername(username).isPresent()) {
+            return 0;
+        }
+        User u = new User();
+        u.setUsername(username);
+        u.setPassword(passwordEncoder.encode("123456"));
+        u.setName(name);
+        u.setRole(role);
+        u.setCreatedAt(LocalDateTime.now().minusDays(20));
+        userRepository.save(u);
+        return 1;
     }
 }

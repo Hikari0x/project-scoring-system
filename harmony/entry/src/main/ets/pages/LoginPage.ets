@@ -220,13 +220,13 @@ struct LoginPage {
             .fontColor(COLOR.primary)
             .onClick(() => { this.switchMode(); })
         } else {
-          Text('教师账号由已有教师创建，如需开通请联系任课教师')
+          Text('教师账号由管理员创建，如需开通请联系管理员')
             .fontSize(13)
             .fontColor(COLOR.textLight)
             .textAlign(TextAlign.Center)
         }
 
-        Text('体验账号：教师 lht / 123456；学生 demo01 ~ demo10 / 123456')
+        Text('体验教师 teacher01~03 / 123456；体验学生 student01~03 / 123456')
           .fontSize(12)
           .fontColor(COLOR.textLight)
           .textAlign(TextAlign.Center)

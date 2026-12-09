@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { weightedTotal, finalScore, userAccuracy, cumulativeAccuracy, round } from '../src/lib/score.js'
+import { weightedTotal, finalScore, userAccuracy, cumulativeAccuracy, unscoredAccuracy, round } from '../src/lib/score.js'
 
 // ---- weightedTotal：维度分 × 权重 / 100 ----
 test('weightedTotal：通用Web模板示例 = 81.0', () => {
@@ -99,4 +99,13 @@ test('cumulativeAccuracy：空列表返回 null', () => {
 test('round：浮点误差稳健', () => {
   assert.equal(round(0.1 + 0.2, 1), 0.3)
   assert.equal(round(86.05, 1), 86.1)
+})
+
+// ---- v1.27 缺评扣分 ----
+test('unscoredAccuracy：缺评评委项目 u 恒为 0', () => {
+  assert.equal(unscoredAccuracy(), 0)
+})
+
+test('cumulativeAccuracy：缺评 u=0 计入累计拉低 99/97/98/0 → 73.5', () => {
+  assert.equal(cumulativeAccuracy([99, 97, 98, unscoredAccuracy()]), 73.5)
 })

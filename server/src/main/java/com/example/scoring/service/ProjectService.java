@@ -87,8 +87,8 @@ public class ProjectService {
         }
     }
 
-    /** 单项目懒到期（查看/操作入口调用）。 */
-    private void expireIfNeeded(Project p) {
+    /** 单项目懒到期（查看/操作/评分入口调用）。评分提交必须先调用，防止截止时间后绕过状态检查。 */
+    public void expireIfNeeded(Project p) {
         if (p.getStatus() == ProjectStatus.SCORING
                 && p.getScoringDeadline() != null
                 && !p.getScoringDeadline().isAfter(LocalDateTime.now())) {
@@ -100,6 +100,41 @@ public class ProjectService {
         p.setStatus(ProjectStatus.FINISHED);
         p.setClosedAt(now);
         projectRepository.save(p);
+    }
+
+    /**
+     * v1.27：全体应评评委是否都已评分。
+     * 应评评委 = 全部 STUDENT（一个班即全体学生评委），排除项目归属人（禁止自评）。
+     * 教师可评分计入 F，但不参与「全员评完」判定，也不因未评分被扣分。
+     */
+    public boolean allEligibleJudgesScored(Project p) {
+        List<Long> scoredUserIds = scoreRepository.findByProjectId(p.getId()).stream()
+                .map(s -> s.getUser().getId())
+                .toList();
+        List<Long> eligible = eligibleJudgeIds(p);
+        if (eligible.isEmpty()) {
+            return false; // 无应评评委时不自动冻结（避免空集误判为全员评完）
+        }
+        return eligible.stream().allMatch(scoredUserIds::contains);
+    }
+
+    /** v1.27：应评评委 id 列表（全体 STUDENT，排除归属人本人）。 */
+    public List<Long> eligibleJudgeIds(Project p) {
+        Long publisherId = p.getPublisher() == null ? null : p.getPublisher().getId();
+        return userRepository.findByRole(com.example.scoring.domain.UserRole.STUDENT).stream()
+                .map(u -> u.getId())
+                .filter(id -> !id.equals(publisherId))
+                .toList();
+    }
+
+    /**
+     * v1.27：本次评分提交后，若全体应评评委均已评分则立即冻结为 FINISHED。
+     * 在 ScoreService.submitScore 保存评分后调用。
+     */
+    public void finishIfAllJudged(Project p) {
+        if (p.getStatus() == ProjectStatus.SCORING && allEligibleJudgesScored(p)) {
+            finishScoring(p, LocalDateTime.now());
+        }
     }
 
     /** 教师内部评测：按项目维度快照打分，≥60 发布到测试列表，<60 驳回（可重评）。 */
@@ -120,10 +155,16 @@ public class ProjectService {
 
     // ============ v1.22 学生项目审核 ============
 
-    /** 对待审核项目逐维度打分（参考分，不阻断发布、不计 F）。 */
+    /**
+     * 对学生项目逐维度打分（参考分，不阻断发布、不计 F）。
+     * v1.27：审核与评分解耦，AWAITING_REVIEW（历史/可选质量标记）与 SCORING（提交即评分后的常态）均可打参考分。
+     */
     @Transactional
     public ProjectView auditScore(Long projectId, ReviewRequest request, Long reviewerId) {
-        Project p = requireAwaitingReview(projectId);
+        Project p = requireProject(projectId);
+        if (p.getStatus() != ProjectStatus.AWAITING_REVIEW && p.getStatus() != ProjectStatus.SCORING) {
+            throw new BusinessException(409, "仅「待审核/评分中」学生项目可打审核参考分");
+        }
         double total = computeWeightedTotal(p, request.items(), "审核打分");
         p.setReviewScore(total);
         p.setReviewNote(request.note() == null ? null : request.note().trim());
@@ -167,6 +208,7 @@ public class ProjectService {
         p.setStatus(ProjectStatus.AWAITING_REVIEW);
         p.setReviewNote(null);
         p.setReviewer(null);
+        p.setReviewScore(null); // 新提交视为新一轮审核，清空上一轮参考分，避免误导教师
         return toView(projectRepository.save(p), false, studentId);
     }
 

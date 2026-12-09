@@ -10,6 +10,7 @@ import {
   ProjectView,
   RankingRow,
   RegisterRequest,
+  RejectRequest,
   ReviewRequest,
   ScoreView,
   SubmitScoreRequest,
@@ -107,9 +108,10 @@ export class ApiService {
 
   /** 教师审核驳回：AWAITING_REVIEW → REJECTED（须填原因） */
   static rejectProject(projectId: number, reason: string): Promise<ProjectView> {
+    const body: RejectRequest = { reason: reason };
     return HttpUtil.request<ProjectView>(`/api/projects/${projectId}/reject`, {
       method: http.RequestMethod.POST,
-      body: { reason: reason },
+      body: body,
       token: AuthStore.tokenValue
     });
   }

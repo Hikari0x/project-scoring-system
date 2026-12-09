@@ -1,9 +1,9 @@
 # ProjectScore_test · 测试资产与质量门禁
 
-> 本目录是三端（Web / 后端 / 鸿蒙）统一的测试资产中心，借鉴课程实操手册的「四层脚手架 + 九项硬门禁」体系，适配本项目 v1.22 现状。
+> 本目录是三端（Web / 后端 / 鸿蒙）统一的测试资产中心，借鉴课程实操手册的「四层脚手架 + 九项硬门禁」体系，适配本项目 v1.26 现状。
 > 目标：把测试从「收尾动作」变成贯穿需求→开发→验收的质量机制，让交付质量可量化、可追溯、可验收。
-> 状态说明：**v1.22 已接入学生提交项目与归属人权限专项**；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
-> v1.21 已补 puppeteer 浏览器冒烟（门禁 8）并将后端覆盖率补到 70.8%；v1.22 升至 **71.2%（1177/1653）**，一致性 **42 项**，`scripts/v122-e2e.sh` 真实链路 **13 项全绿**。剩余未覆盖：接口契约自动化（门禁 7）——如实标记，不虚构通过；门禁 9 依赖 Docker，未启动时会明确 FAIL。
+> 状态说明：**v1.27 评分规则变更（提交即评分 / 全员评完冻结 / 缺评扣分 / 禁止自评），后端全量 116/116 全绿、一致性 46 项全绿**；v1.26 教师账号管理权限收紧，覆盖率 72.8%（1217/1672）；v1.25 体验账号体系定稿（账号 lht / teacher01~03 / student01~03）；v1.24 已修复鸿蒙端 48 个 ArkTS 编译错误，`scripts/harmony-build.sh` 命令行出包 BUILD SUCCESSFUL（0 error）；v1.23 补截止后打分 / 管理员标识 / 重新提交参考分 3 项回归测试；v1.22 接入学生提交项目与归属人权限专项；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
+> 一致性 **42 项**，`scripts/v122-e2e.sh` 真实链路 **13 项全绿**。剩余未覆盖：接口契约自动化（门禁 7）——如实标记，不虚构通过；门禁 9 依赖 Docker，未启动时会明确 FAIL。
 
 ## 1. 目录结构
 
@@ -54,10 +54,10 @@ ProjectScore_test/
 
 | # | 检查项 | 标准 | 当前状态（2026-11-29 本地实测） |
 |---|---|---|---|
-| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（97 测试全绿，71.2%，1177/1653） |
-| 2 | 前端测试通过率 | 100% 通过（test:score，当前 17 用例）+ build 通过 | ✅ PASS |
-| 3 | 鸿蒙端 P0 用例 | ohosTest 断言与鸿蒙口径一致 | ✅ PASS（分层：静态校验通过；**设备级 hypium 需在 DevEco/模拟器跑**，见 §7） |
-| 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 42 项全绿，CI 可跑） |
+| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（v1.27 实测 116 全绿；v1.26 覆盖率 72.8% = 1217/1672） |
+| 2 | 前端测试通过率 | 100% 通过（test:score，当前 19 用例）+ build 通过 | ✅ PASS |
+| 3 | 鸿蒙端 P0 用例 | ohosTest 断言与鸿蒙口径一致 + 编译出包通过 | ✅ PASS（分层：`scripts/harmony-build.sh` 真编译 BUILD SUCCESSFUL / 0 error，v1.24 修复 48 个 ArkTS 错误；静态一致性 42 项；**设备级 hypium 与签名安装需在 DevEco/模拟器跑**，见 §7） |
+| 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 46 项全绿，含 v1.27 缺评 u=0 三端同源；CI 可跑） |
 | 5 | 核心红线 P0 用例 | §5 红线映射表全部通过（u 下限、权限 403、归属人删除权限） | ✅ PASS（14 项 `OwnershipPermissionTest` + 13 项真实 E2E 链路佐证） |
 | 6 | 严重缺陷（Critical） | 0 个 | ✅ PASS |
 | 7 | 接口契约符合率 | 100%（字段名 / 类型 / 错误码，对齐 `docs/server/02-API文档.md`） | ⏭️ SKIP（api-check 需独立实例） |
@@ -67,7 +67,7 @@ ProjectScore_test/
 **门禁判定**：九项全部满足 = PASS；任一不满足 = FAIL，修复后重跑，禁止跳过；SKIP 项计入 PARTIAL，不冒充 PASS。
 
 **覆盖率（已接入并达标）**：
-- 后端 JaCoCo 0.8.13：行覆盖率 **1177/1653 ≈ 71.2%**（目标 ≥70%，✅ 达标；`scripts/coverage-check.sh` 已接入门禁 1）
+- 后端 JaCoCo 0.8.13：行覆盖率 **1217/1672 ≈ 72.8%**（目标 ≥70%，✅ 达标；`scripts/coverage-check.sh` 已接入门禁 1）
 - 前端 Node 原生 `--experimental-test-coverage`：`score.js` **100%**（目标 ≥70%，达标）
 - ⚠️ JaCoCo 必须用 Java 21 运行；本地默认 Java 25 会导致 `Unsupported class file major version 71` 插桩失败（CI 已锁定 `maven:3.9-eclipse-temurin-21`）。
 
@@ -76,6 +76,7 @@ ProjectScore_test/
 | 红线（源自 `AGENTS.md` §4） | 用例编号 | 预期结果 |
 |---|---|---|
 | 权限只在后端判定 | TC-SEC-AUTH-001/002 | 学生越权访问教师接口返回 403 |
+| 教师账号仅管理员可管（v1.26） | TC-SEC-AUTH-003 · `ApiIntegrationTest.teacherAccountsRequireAdmin` | 普通教师列表/创建教师账号均 403，越权创建不生效；管理员可用 |
 | 删除权限按归属人判定（v1.22） | TC-SEC-PRJ-003/004 · `OwnershipPermissionTest` · `scripts/v122-e2e.sh` | 教师/学生仅删自己项目；他人项目与内置项目返回 403，管理员可删任意 |
 | 评分公式两侧同改 | TC-CONS-ALG-001 | 三端 F 一致，无浮点误差 |
 | F 可见性不可绕过 | TC-F-SCR-001/002 | SCORING 未提交学生看不到 F |
@@ -84,6 +85,11 @@ ProjectScore_test/
 | 空评分边界 | TC-EX-ALG-001 | 0 人评分 F = 0，不出现 NaN |
 | 已结束项目禁止评分 | TC-EX-PRJ-001 | 提交被拒，入口关闭 |
 | 重复提交为更新 | TC-EX-SCR-001 | 更新原评分，不产生重复记录 |
+| **提交即开启评分（v1.27）** | TC-F-SCR-003 · `ProjectImportServiceFlowTest.submitStudentProject_autoStartScoring` | 学生 clone 成功 → SCORING 且自动设截止时间 |
+| **禁止自评（v1.27）** | TC-SEC-SCR-001 · `V127ScoringRuleTest.selfScoringRejected` | 归属人给自己项目打分 403，不落库 |
+| **全员评完即冻结（v1.27）** | TC-F-SCR-004 · `V127ScoringRuleTest.finishWhenAllJudged` | 最后一名应评评委提交 → 立即 FINISHED |
+| **缺评扣分（v1.27）** | TC-ALG-ALG-002 · `V127ScoringRuleTest.unscoredAccuracyPenalty`、`ApiIntegrationTest.scoringFlowFAndRanking` | 到期未评分评委 u=0 计入累计 |
+| **教师不阻断冻结（v1.27）** | TC-SEC-SCR-002 · `V127ScoringRuleTest.teacherScoreNotBlockFreeze` | 教师评分计入 F 但不参与全员判定 |
 | 评分输入范围 | TC-EX-SCR-002 | 0~100 整数，越界内联拦截 |
 | 响应式 ≤1024px | TC-ADPT-LAY-001 | 侧栏转抽屉，无横向溢出 |
 | 无 console error | TC-F-DATA-001 | 全程 0 条 error 日志 |
@@ -110,7 +116,7 @@ bash scripts/gate-check.sh --quick      # 快速门禁（跳过 E2E / 契约 / c
 
 # 单独执行（源码旁路，就近维护）
 cd server && mvn test                   # Java 21；JaCoCo 报告 target/site/jacoco/jacoco.xml
-bash scripts/coverage-check.sh          # 后端行覆盖率 ≥70% 硬门槛（当前 71.2%）
+bash scripts/coverage-check.sh          # 后端行覆盖率 ≥70% 硬门槛（当前 72.8%）
 cd web && npm run test:score && npm run build
 cd web && npm run test:coverage         # Node 22 原生覆盖率，限定 src/**
 
@@ -124,11 +130,13 @@ bash scripts/v122-e2e.sh 8181                # v1.22 权限/审核链路专项�
 bash scripts/browser-smoke-run.sh 8181
 
 # 三端一致性（CI 可跑，不依赖 DevEco SDK；读 fixtures/consistency-vectors.json）
-node scripts/consistency-check.mjs          # 当前 42 项全绿（含 v1.22 两状态标签）
+node scripts/consistency-check.mjs          # 当前 46 项全绿（含 v1.22 两状态标签 + v1.27 缺评 u=0）
 
-# 鸿蒙设备级测试（需 DevEco Studio / 模拟器，CI 无 SDK 时由静态校验回退）
-cd harmony && devecocli check arkts && devecocli build && devecocli test --module entry
-# 或在 DevEco Studio 中右键 entry/src/ohosTest → Run
+# 鸿蒙编译出包（命令行可跑，v1.24 起稳定；真实错误可见，产物未签名）
+bash scripts/harmony-build.sh              # assembleHap，期望 BUILD SUCCESSFUL / 0 error
+
+# 鸿蒙设备级测试（需 DevEco Studio / 模拟器；CI 无 SDK 时由静态校验回退）
+cd harmony && devecocli test --module entry  # 若 devecocli 在 PATH；否则 DevEco Studio 中右键 entry/src/ohosTest → Run
 ```
 
 **ohosTest 覆盖**（`harmony/entry/src/ohosTest/ets/test/`）：

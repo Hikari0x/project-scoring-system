@@ -98,7 +98,7 @@ struct MyProjectsPage {
     }
   }
 
-  private projectCard(item: ProjectView): void {
+  @Builder projectCard(item: ProjectView) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
         Text(item.title)

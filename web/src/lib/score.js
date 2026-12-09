@@ -43,8 +43,17 @@ export function userAccuracy(myScore, f) {
 }
 
 /**
+ * 缺评评委的项目准确度（v1.27）：截止到期仍未评分的应评评委，该项目 u 记 0 分。
+ * 与后端 ScoreCalculator.unscoredAccuracy() 对齐；鸿蒙端只展示后端下发值。
+ * @returns {number} 恒为 0
+ */
+export function unscoredAccuracy() {
+  return 0
+}
+
+/**
  * 用户累计准确度 = 参与的所有已结束项目 u 的均值
- * @param {number[]} uList 该用户在已结束项目上的准确度数组
+ * @param {number[]} uList 该用户在已结束项目上的准确度数组（含缺评的 0）
  * @param {number} precision 小数位，默认 1
  * @returns {number|null} 空列表返回 null
  */

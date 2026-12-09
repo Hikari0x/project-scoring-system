@@ -389,9 +389,10 @@ const menus = [
 const store = useDataStore()
 import { useUserStore } from '../../store/user.js'
 const userStore = useUserStore()
-// 前端仅用于按钮显隐；后端是唯一权威（AdminPolicy 按 app.admin.username 判定）
+// 前端仅用于按钮显隐；后端是唯一权威（AdminPolicy 按 app.admin.username 判定）。
+// admin 由登录响应下发，前端不再硬编码默认账号，避免配置 APP_ADMIN_USERNAME 后按钮误隐藏/误显示。
 const currentUserId = computed(() => userStore.currentUser?.id)
-const isAdmin = computed(() => userStore.currentUser?.username === 'lht')
+const isAdmin = computed(() => userStore.currentUser?.admin === true)
 function canDelete(p) {
   if (p.builtin) return false
   return isAdmin.value || p.publisherId === currentUserId.value

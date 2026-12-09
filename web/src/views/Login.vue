@@ -82,11 +82,11 @@
             已有账号？<a class="link" @click="switchMode">返回登录</a>
           </span>
         </template>
-        <span v-else>教师账号由已有教师创建，如需开通请联系任课教师</span>
+        <span v-else>教师账号由管理员创建，如需开通请联系管理员</span>
       </div>
 
       <div class="demo-tip text-muted">
-        体验账号：教师 <code>lht / 123456</code>；学生 <code>demo01 ~ demo10 / 123456</code>
+        体验教师 <code>teacher01 ~ teacher03 / 123456</code>；体验学生 <code>student01 ~ student03 / 123456</code>
       </div>
     </div>
   </div>
