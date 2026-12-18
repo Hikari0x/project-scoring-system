@@ -7,7 +7,7 @@ import { StatusTag } from '../../components/StatusTag';
 import { ActionChip } from '../../components/ActionChip';
 import { ListStateView } from '../../components/ListStateView';
 import { COLOR } from '../../common/Theme';
-import { contentKey, fmtDateTime, toLocalDateTimeStr } from '../../common/Format';
+import { contentKey, fmtDateTime, toLocalDateTimeStr, canShowDeleteEntry } from '../../common/Format';
 
 /**
  * 教师工作台（项目管理，全状态可见）。
@@ -206,6 +206,30 @@ struct TeacherWorkbenchPage {
     await this.runAction(() => ApiService.closeScoring(item.id), '已关闭评分，F 已冻结并计算学生准确度');
   }
 
+  /** 删除项目：入口由 canShowDeleteEntry 控制（归属人/管理员，内置不可删），后端再权威校验一次。 */
+  private async askDelete(item: ProjectView): Promise<void> {
+    const confirmed: boolean = await this.confirmDialog('删除项目',
+      `确定删除「${item.title}」及其全部评分记录吗？不可恢复。`,
+      '确认删除');
+    if (!confirmed || this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      await ApiService.deleteTeacherProject(item.id);
+      promptAction.showToast({ message: '已删除' });
+      await this.load();
+    } catch (e) {
+      if (isUnauthorized(e)) {
+        await this.forceLogout();
+        return;
+      }
+      promptAction.showToast({ message: errText(e, '删除失败') });
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private async doRun(item: ProjectView): Promise<void> {
     if (this.busy) {
       return;
@@ -345,6 +369,15 @@ struct TeacherWorkbenchPage {
             chipLabel: '评分明细',
             chipEnabled: !this.busy,
             onChipTap: () => { this.openScores(item); }
+          })
+        }
+        if (canShowDeleteEntry(item.publisherId, AuthStore.currentUser?.id,
+          AuthStore.currentUser?.admin === true, item.builtin === true)) {
+          ActionChip({
+            chipLabel: '删除',
+            chipColor: COLOR.danger,
+            chipEnabled: !this.busy,
+            onChipTap: () => { this.askDelete(item); }
           })
         }
       }

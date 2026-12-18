@@ -1,4 +1,4 @@
-  import { common } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { AuthStore } from '../store/AuthStore';
 import { Logger } from '../common/Logger';
 import { COLOR } from '../common/Theme';

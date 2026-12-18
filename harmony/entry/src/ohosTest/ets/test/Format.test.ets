@@ -7,6 +7,7 @@
 import { describe, it, expect } from '@ohos/hypium';
 import {
   pad2, fmtDateTime, toLocalDateTimeStr, contentKey, parseScoreInput, fHintOf, fmtScore,
+  canShowScoreEntry, canShowDeleteEntry,
 } from '../../../main/ets/common/Format';
 
 export default function formatTest() {
@@ -95,6 +96,39 @@ export default function formatTest() {
     it('HM-FMT-006 字段变化即键值变化', 0, () => {
       expect(contentKey({ id: 1, status: 'SCORING' }))
         .assertNotEqual(contentKey({ id: 1, status: 'FINISHED' }));
+    });
+  });
+
+  describe('HM-FORMAT-canShowScoreEntry：禁止自评入口显隐（对齐后端 403）', () => {
+    it('TC-PERM-SCORE-01 SCORING 他人项目可打分', 0, () => {
+      expect(canShowScoreEntry('SCORING', 7, 8)).assertTrue();
+    });
+    it('TC-PERM-SCORE-02 SCORING 自己项目不可打分（禁止自评）', 0, () => {
+      expect(canShowScoreEntry('SCORING', 7, 7)).assertFalse();
+    });
+    it('TC-PERM-SCORE-03 非 SCORING 不可打分', 0, () => {
+      expect(canShowScoreEntry('PENDING', 7, 8)).assertFalse();
+    });
+    it('TC-PERM-SCORE-04 publisherId 缺失保守隐藏', 0, () => {
+      expect(canShowScoreEntry('SCORING', undefined, 8)).assertFalse();
+    });
+  });
+
+  describe('HM-FORMAT-canShowDeleteEntry：归属人/管理员删除入口显隐（对齐后端）', () => {
+    it('TC-PERM-DEL-01 归属人可删自己项目', 0, () => {
+      expect(canShowDeleteEntry(7, 7, false, false)).assertTrue();
+    });
+    it('TC-PERM-DEL-02 非归属人不可删', 0, () => {
+      expect(canShowDeleteEntry(7, 8, false, false)).assertFalse();
+    });
+    it('TC-PERM-DEL-03 管理员可删任意项目', 0, () => {
+      expect(canShowDeleteEntry(7, 8, true, false)).assertTrue();
+    });
+    it('TC-PERM-DEL-04 内置项目谁都不能删', 0, () => {
+      expect(canShowDeleteEntry(7, 8, true, true)).assertFalse();
+    });
+    it('TC-PERM-DEL-05 归属人缺失保守隐藏', 0, () => {
+      expect(canShowDeleteEntry(undefined, 8, false, false)).assertFalse();
     });
   });
 }

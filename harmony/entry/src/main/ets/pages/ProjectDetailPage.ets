@@ -10,7 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
 import { ActionChip } from '../components/ActionChip';
 import { COLOR } from '../common/Theme';
-import { fmtDateTime, fHintOf, fmtScore } from '../common/Format';
+import { fmtDateTime, fHintOf, fmtScore, canShowScoreEntry } from '../common/Format';
 
 /**
  * 项目详情页（学生端）。
@@ -340,13 +340,17 @@ struct ProjectDetailPage {
             onChipTap: () => { this.openRepo(); }
           })
         }
-        if (this.project.status === 'SCORING') {
+        if (canShowScoreEntry(this.project.status, this.project.publisherId, AuthStore.currentUser?.id)) {
           ActionChip({
             chipLabel: '前往打分',
             chipColor: COLOR.success,
             chipEnabled: !this.busy,
             onChipTap: () => { this.goScore(); }
           })
+        } else if (this.project.status === 'SCORING') {
+          Text('自己发布的项目不能自评')
+            .fontSize(12)
+            .fontColor(COLOR.textLight)
         }
       }
       .width('100%')

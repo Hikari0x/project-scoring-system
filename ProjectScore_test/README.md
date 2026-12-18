@@ -21,7 +21,7 @@ ProjectScore_test/
 │   └── Consistency/      # 三端一致性用例 TC-CONS-*
 ├── Reviews/              # 用例评审报告（五维度）
 ├── Reports/              # 综合测试报告（含九项门禁结论）
-└── learned/              # 踩坑经验与固化的标准做法
+└── learned/              # 无法自动化的工程判断（可自动化的已写成测试 / 脚本）
 ```
 
 ## 2. 用例编号规范
@@ -123,7 +123,7 @@ cd web && npm run test:coverage         # Node 22 原生覆盖率，限定 src/*
 # E2E（一站式：准备 → 起后端 → 冒烟 → 清理，不用手工起服务）
 bash server/scripts/e2e-run.sh 8181
 bash scripts/v122-e2e.sh 8181                # v1.22 权限/审核链路专项，13 项真实后端 + 本地 git，禁止 mock
-# 注：e2e-reset.sh 用「重命名归档旧夹具」替代 rm -rf，避免环境的大批量删除保护误伤（见 learned/005）
+# 注：e2e-reset.sh 用「重命名归档旧夹具」替代 rm -rf，避免环境的大批量删除保护误伤
 
 # 浏览器冒烟（门禁 8：真实 Chrome 遍历教师 4 页 + 学生 2 页，捕获 console error）
 # 需本机 Chrome；puppeteer-core 不下载 Chromium。CI 只校验脚本语法+依赖锁定。
@@ -158,7 +158,7 @@ cd harmony && devecocli test --module entry  # 若 devecocli 在 PATH；否则 D
 - 综合测试报告写入 `Reports/`，必须包含：测试概要、九项门禁逐项对照、按类型统计、红线用例结果、失败详情、缺陷汇总、风险评估、验收结论。
 - 验收结论：**通过**（全绿）/ **有条件通过**（无严重缺陷、已知问题有临时方案）/ **不通过**（严重缺陷或一致性差异）。
 - 缺陷修复闭环：读报告 Issue → 定位**代码**（不得只改测试让它通过）→ 重跑对应测试 → 门禁全绿后更新状态。
-- 踩坑与标准做法沉淀到 `learned/`，每条含：现象 / 根因 / 标准做法 / 关联用例。
+- 踩坑优先固化为测试 / Lint / 脚本；仅无法自动化的工程判断沉淀到 `learned/`，每条含：现象 / 根因 / 标准做法 / 关联用例。
 
 ## 9. 迭代路线（下一步）
 

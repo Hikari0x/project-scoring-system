@@ -87,6 +87,31 @@ for (const f of pages) {
 // fmtScore 本身必须存在且用 toFixed(1)
 ok('TC-CONS-FMTSCORE', format.includes('v.toFixed(1)'), 'Format.fmtScore 用 toFixed(1)');
 
+// ---- 2b. 核心权限入口显隐（v1.29：纯函数单一事实源 + 页面接线静态守卫）----
+console.log('\n[2b] 核心权限：禁止自评 / 归属人删除入口');
+const scorePage = read(path.join(HM, 'pages/ScorePage.ets'));
+const myProjects = read(path.join(HM, 'pages/student/MyProjectsPage.ets'));
+const workbench = read(path.join(HM, 'pages/teacher/TeacherWorkbenchPage.ets'));
+const scoreService = read(path.join(ROOT, 'server/src/main/java/com/example/scoring/service/ScoreService.java'));
+const cleanup = read(path.join(ROOT, 'server/src/main/java/com/example/scoring/service/ProjectCleanupService.java'));
+
+// 纯函数定义必须存在且含边界（单一事实源）
+ok('TC-PERM-FN-score', format.includes('export function canShowScoreEntry') && /publisherId !== currentUserId/.test(format),
+  'Format.canShowScoreEntry 存在且含自评判定');
+ok('TC-PERM-FN-delete', format.includes('export function canShowDeleteEntry') && /builtin/.test(format) && /publisherId === currentUserId/.test(format),
+  'Format.canShowDeleteEntry 存在且含归属判定');
+// 页面必须调用共享纯函数（防止改回散落判断导致口径漂移）
+ok('TC-PERM-CALL-detail-score', detailPage.includes('canShowScoreEntry'), '详情页用 canShowScoreEntry 控制打分入口');
+ok('TC-PERM-CALL-workbench-delete', workbench.includes('canShowDeleteEntry'), '教师工作台用 canShowDeleteEntry 控制删除入口');
+ok('TC-PERM-CALL-myproj-delete', myProjects.includes('canShowDeleteEntry'), '学生我的项目用 canShowDeleteEntry 控制删除入口');
+// ApiService 必须提供教师删除方法（后端接口已存在）
+ok('TC-PERM-API-teacher-delete', read(path.join(HM, 'service/ApiService.ets')).includes('deleteTeacherProject'),
+  'ApiService 提供 deleteTeacherProject');
+// 后端权威规则仍在（前端显隐只是体验，403 才是安全边界）
+ok('TC-PERM-BACKEND-selfscore', /不能给自己的项目打分/.test(scoreService), '后端禁止自评 403 规则在');
+ok('TC-PERM-BACKEND-delete', /只能删除自己上传的项目/.test(cleanup) && /内置演示项目不可删除/.test(cleanup),
+  '后端归属人删除 + 内置保护规则在');
+
 // ---- 3. 后端与 Web 公式同源（静态锚点）----
 console.log('\n[3] 后端 ScoreCalculator 与 Web 公式同源');
 const javaCalc = read(path.join(ROOT, 'server/src/main/java/com/example/scoring/algorithm/ScoreCalculator.java'));

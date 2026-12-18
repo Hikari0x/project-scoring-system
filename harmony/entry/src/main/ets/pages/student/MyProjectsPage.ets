@@ -7,6 +7,7 @@ import { StatusTag } from '../../components/StatusTag';
 import { PageHeader } from '../../components/PageHeader';
 import { ListStateView } from '../../components/ListStateView';
 import { COLOR } from '../../common/Theme';
+import { canShowDeleteEntry } from '../../common/Format';
 
 /**
  * 学生「我的项目」（v1.22）：展示本人提交的项目（待审核/已驳回/已发布…），
@@ -136,11 +137,13 @@ struct MyProjectsPage {
             .height(32)
             .onClick(() => { this.doResubmit(item); })
         }
-        Button('删除')
-          .fontSize(13)
-          .height(32)
-          .backgroundColor(COLOR.danger)
-          .onClick(() => { this.confirmDelete(item); })
+        if (canShowDeleteEntry(item.publisherId, AuthStore.currentUser?.id, false, item.builtin === true)) {
+          Button('删除')
+            .fontSize(13)
+            .height(32)
+            .backgroundColor(COLOR.danger)
+            .onClick(() => { this.confirmDelete(item); })
+        }
       }
       .width('100%')
       .justifyContent(FlexAlign.End)

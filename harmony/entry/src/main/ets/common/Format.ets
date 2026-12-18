@@ -57,3 +57,35 @@ export function fHintOf(status: string, hasF: boolean): string {
 export function fmtScore(v?: number | null): string {
   return v === undefined || v === null ? '—' : v.toFixed(1);
 }
+
+/**
+ * 学生端是否展示「前往打分」入口（v1.29）。
+ * 权威判定在后端 ScoreService.submitScore（归属人自评返回 403），此处只做入口显隐，
+ * 让学生看不到自己项目的打分按钮——避免点进去才被拒。与后端规则同源：status=SCORING
+ * 且当前用户不是归属人时可见；publisherId 缺失时保守隐藏（宁可少显示，不显示不可用的入口）。
+ */
+export function canShowScoreEntry(status: string, publisherId?: number, currentUserId?: number): boolean {
+  if (status !== 'SCORING') {
+    return false;
+  }
+  if (publisherId === undefined || currentUserId === undefined) {
+    return false;
+  }
+  return publisherId !== currentUserId;
+}
+
+/**
+ * 是否展示「删除项目」入口（v1.29）。
+ * 权威判定在后端 ProjectCleanupService.deleteProject（归属人本人或管理员可删，
+ * 内置项目谁都不能删），此处只做入口显隐。参数由后端下发的 publisherId / builtin / admin 提供。
+ */
+export function canShowDeleteEntry(publisherId: number | undefined, currentUserId: number | undefined,
+  isAdmin: boolean, builtin: boolean): boolean {
+  if (builtin) {
+    return false;
+  }
+  if (isAdmin) {
+    return true;
+  }
+  return publisherId !== undefined && currentUserId !== undefined && publisherId === currentUserId;
+}

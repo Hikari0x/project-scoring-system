@@ -81,6 +81,14 @@ export class ApiService {
     });
   }
 
+  /** 教师删除项目（归属人本人或管理员可删，内置项目不可删；判定在后端） */
+  static deleteTeacherProject(projectId: number): Promise<void> {
+    return HttpUtil.request<void>(`/api/teacher/projects/${projectId}`, {
+      method: http.RequestMethod.DELETE,
+      token: AuthStore.tokenValue
+    });
+  }
+
   /** 学生重新提交被驳回的项目：REJECTED → AWAITING_REVIEW */
   static resubmitProject(projectId: number): Promise<ProjectView> {
     return HttpUtil.request<ProjectView>(`/api/student/projects/${projectId}/resubmit`, {
