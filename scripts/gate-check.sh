@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gate-check.sh —— 九项质量门禁统一入口（本地 / CI 共用）
 # 用法：bash scripts/gate-check.sh [--quick]
-#   --quick  只跑单元/集成门禁（1/2/5/6/7），跳过 E2E 与需 Docker 的项
+#   --quick  只跑单元/集成门禁（1/2/5/6），跳过接口契约/E2E 与需 Docker 的项
 # 退出码：0=全部可自动化的门禁通过；1=有门禁失败
 # 说明：门禁 3（鸿蒙 P0）与 4（三端一致性）由 ohosTest + consistency-check.mjs 支撑。
 #   - 门禁 4：CI/本地均可真跑（scripts/consistency-check.mjs，不依赖 DevEco SDK）
@@ -107,12 +107,24 @@ else
   record 6 "严重缺陷" FAIL "发现 $CRITICAL 份报告含 Critical 缺陷"
 fi
 
-# --- 门禁 7：接口契约符合率（E2E api-check 覆盖 19 接口） ---
+# --- 门禁 7：接口契约符合率（api-check 覆盖 19 接口，独立实例 scoring-e2e 库） ---
 echo "[7/9] 接口契约"
 if [ "$QUICK" -eq 1 ]; then
   record 7 "接口契约" SKIP "--quick 模式跳过"
+elif ! command -v jq >/dev/null 2>&1; then
+  record 7 "接口契约" SKIP "jq 未安装（api-check 依赖 curl/jq/git/awk）"
 else
-  record 7 "接口契约" SKIP "api-check.sh 需独立实例，由 E2E 阶段单独执行"
+  # 步骤 1 的 mvn clean test 删除了 target/，API 检查需重新打包独立实例 jar
+  echo "  (打包 api-check 所需 jar: mvn package -DskipTests)"
+  if ! (cd server && mvn -B -q package -DskipTests > /tmp/gate-package.log 2>&1); then
+    record 7 "接口契约" FAIL "jar 打包失败，见 /tmp/gate-package.log"
+  elif ! bash server/scripts/e2e-reset.sh 8181 > /tmp/gate-api-reset.log 2>&1; then
+    record 7 "接口契约" FAIL "独立测试实例启动失败，见 /tmp/gate-api-reset.log"; tail -15 /tmp/gate-api-reset.log
+  elif BASE=http://127.0.0.1:8181 bash server/scripts/api-check.sh > /tmp/gate-api.log 2>&1; then
+    record 7 "接口契约" PASS "api-check.sh 独立实例全绿（19 接口 + 沙箱代理）"
+  else
+    record 7 "接口契约" FAIL "api-check 未通过，见 /tmp/gate-api.log"; tail -20 /tmp/gate-api.log
+  fi
 fi
 
 # --- 门禁 8：console error（E2E 期间捕获） ---

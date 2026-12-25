@@ -2,8 +2,8 @@
 
 > 本目录是三端（Web / 后端 / 鸿蒙）统一的测试资产中心，借鉴课程实操手册的「四层脚手架 + 九项硬门禁」体系，适配本项目 v1.26 现状。
 > 目标：把测试从「收尾动作」变成贯穿需求→开发→验收的质量机制，让交付质量可量化、可追溯、可验收。
-> 状态说明：**v1.27 评分规则变更（提交即评分 / 全员评完冻结 / 缺评扣分 / 禁止自评），后端全量 116/116 全绿、一致性 46 项全绿**；v1.26 教师账号管理权限收紧，覆盖率 72.8%（1217/1672）；v1.25 体验账号体系定稿（账号 lht / teacher01~03 / student01~03）；v1.24 已修复鸿蒙端 48 个 ArkTS 编译错误，`scripts/harmony-build.sh` 命令行出包 BUILD SUCCESSFUL（0 error）；v1.23 补截止后打分 / 管理员标识 / 重新提交参考分 3 项回归测试；v1.22 接入学生提交项目与归属人权限专项；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
-> 一致性 **42 项**，`scripts/v122-e2e.sh` 真实链路 **13 项全绿**。剩余未覆盖：接口契约自动化（门禁 7）——如实标记，不虚构通过；门禁 9 依赖 Docker，未启动时会明确 FAIL。
+> 状态说明：**v1.30 上线收口（门禁 7 接口契约接入 + 文档漂移清理），九项门禁 9 PASS / 0 FAIL / 0 SKIP**；v1.29 约束反金字塔落地（文档瘦身 + 鸿蒙端权限入口补齐），后端全量 116/116 全绿、一致性 54 项全绿；v1.27 评分规则变更（提交即评分 / 全员评完冻结 / 缺评扣分 / 禁止自评）；v1.26 教师账号管理权限收紧，覆盖率 72.8%（1217/1672）；v1.25 体验账号体系定稿（账号 lht / teacher01~03 / student01~03）；v1.24 已修复鸿蒙端 48 个 ArkTS 编译错误，`scripts/harmony-build.sh` 命令行出包 BUILD SUCCESSFUL（0 error）；v1.23 补截止后打分 / 管理员标识 / 重新提交参考分 3 项回归测试；v1.22 接入学生提交项目与归属人权限专项；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
+> 一致性 **54 项**（v1.29 新增 8 项权限入口守卫），`scripts/v122-e2e.sh` 真实链路 **13 项全绿**；接口契约自动化（门禁 7）v1.30 接入：`server/scripts/api-check.sh` 独立实例 91/91。门禁 7/9 依赖 Docker，未启动时会明确 FAIL。
 
 ## 1. 目录结构
 
@@ -52,17 +52,17 @@ ProjectScore_test/
 
 ## 4. 九项硬门禁（适配本项目）
 
-| # | 检查项 | 标准 | 当前状态（2026-11-29 本地实测） |
+| # | 检查项 | 标准 | 当前状态（2026-12-25 本地实测） |
 |---|---|---|---|
-| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（v1.27 实测 116 全绿；v1.26 覆盖率 72.8% = 1217/1672） |
+| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（v1.30 实测 116 全绿；覆盖率 73.5% = 1261/1716） |
 | 2 | 前端测试通过率 | 100% 通过（test:score，当前 19 用例）+ build 通过 | ✅ PASS |
-| 3 | 鸿蒙端 P0 用例 | ohosTest 断言与鸿蒙口径一致 + 编译出包通过 | ✅ PASS（分层：`scripts/harmony-build.sh` 真编译 BUILD SUCCESSFUL / 0 error，v1.24 修复 48 个 ArkTS 错误；静态一致性 42 项；**设备级 hypium 与签名安装需在 DevEco/模拟器跑**，见 §7） |
-| 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 46 项全绿，含 v1.27 缺评 u=0 三端同源；CI 可跑） |
+| 3 | 鸿蒙端 P0 用例 | ohosTest 断言与鸿蒙口径一致 + 编译出包通过 | ✅ PASS（分层：`scripts/harmony-build.sh` 真编译 BUILD SUCCESSFUL / 0 error，v1.24 修复 48 个 ArkTS 错误；静态一致性 54 项；**设备级 hypium 与签名安装需在 DevEco/模拟器跑**，见 §7） |
+| 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 54 项全绿，含 v1.27 缺评 u=0 三端同源 + v1.29 权限入口守卫 8 项；CI 可跑） |
 | 5 | 核心红线 P0 用例 | §5 红线映射表全部通过（u 下限、权限 403、归属人删除权限） | ✅ PASS（14 项 `OwnershipPermissionTest` + 13 项真实 E2E 链路佐证） |
 | 6 | 严重缺陷（Critical） | 0 个 | ✅ PASS |
-| 7 | 接口契约符合率 | 100%（字段名 / 类型 / 错误码，对齐 `docs/server/02-API文档.md`） | ⏭️ SKIP（api-check 需独立实例） |
+| 7 | 接口契约符合率 | 100%（字段名 / 类型 / 错误码，对齐 `docs/server/02-API文档.md`） | ✅ PASS（`server/scripts/api-check.sh` 独立实例 91/91，v1.30 接入 gate-check） |
 | 8 | 线上日志 console error | 0（真实 Chrome 遍历 6 页） | ✅ PASS（puppeteer-core，console error=0 + pageerror=0） |
-| 9 | 破坏性改动 E2E 冒烟 | `e2e-run.sh` + `scripts/v122-e2e.sh` 全绿 | ✅ PASS（61 项传统 E2E + 13 项 v1.22 权限/审核专项全绿；已修复夹具清理触发的安全删除保护；CI 已配 `services: - docker`） |
+| 9 | 破坏性改动 E2E 冒烟 | `e2e-run.sh` + `scripts/v122-e2e.sh` 全绿 | ✅ PASS（v1.30 实测 62 项 E2E + 19 项 v1.27 评分/权限专项全绿；CI 已配 `services: - docker`） |
 
 **门禁判定**：九项全部满足 = PASS；任一不满足 = FAIL，修复后重跑，禁止跳过；SKIP 项计入 PARTIAL，不冒充 PASS。
 
@@ -130,7 +130,7 @@ bash scripts/v122-e2e.sh 8181                # v1.22 权限/审核链路专项�
 bash scripts/browser-smoke-run.sh 8181
 
 # 三端一致性（CI 可跑，不依赖 DevEco SDK；读 fixtures/consistency-vectors.json）
-node scripts/consistency-check.mjs          # 当前 46 项全绿（含 v1.22 两状态标签 + v1.27 缺评 u=0）
+node scripts/consistency-check.mjs          # 当前 54 项全绿（含 v1.22 两状态标签 + v1.27 缺评 u=0 + v1.29 权限入口 8 项）
 
 # 鸿蒙编译出包（命令行可跑，v1.24 起稳定；真实错误可见，产物未签名）
 bash scripts/harmony-build.sh              # assembleHap，期望 BUILD SUCCESSFUL / 0 error

@@ -102,7 +102,8 @@ cd - >/dev/null
 code=$(req "$TEACHER" POST /api/teacher/projects/import "{\"repoUrl\":\"$REPO\",\"title\":\"API 校验项目\",\"description\":\"接口自动化校验用静态站\",\"templateId\":$TPL_ID}")
 check "导入本地仓库 200" "$code" "200"
 FIX_ID=$(jqr '.data.id'); check "导入后状态 IMPORTED" "$(jqr '.data.status')" "IMPORTED"
-check "识别启动命令 http.server" "$(jqr '.data.runCommand' | grep -c 'http.server')" "1"
+check "Git 导入项目 runnable=false（v1.15 仅远程运行）" "$(jqr '.data.runnable')" "false"
+check "Git 导入项目 runCommand 为空" "$(jqr '.data.runCommand')" "null"
 check "维度快照 5 个" "$(jqr '.data.templateItems | length')" "5"
 DIM_IDS=$(jq -r '[.data.templateItems[].id] | join(",")' /tmp/api-body.json)
 WEIGHTS=$(jq -r '[.data.templateItems[].weight] | join(",")' /tmp/api-body.json)
@@ -134,6 +135,9 @@ check "不限时开启 200" "$code" "200"
 check "状态 SCORING" "$(jqr '.data.status')" "SCORING"
 
 say "7. 打分前 F 不可见 → 提交后实时可见"
+# 先注册第二位学生：作为「尚未评分」的应评评委，避免首位提交即触发全员评完自动冻结（v1.27）
+code=$(req - POST /api/auth/register '{"username":"apitester2","password":"1234"}')
+STU2=$(jqr '.data.token')
 code=$(req "$STU" GET /api/projects -)
 check "未提交用户看不到 F" "$(jq "[.data[] | select(.id==$FIX_ID) | has(\"F\")] | any" /tmp/api-body.json)" "false"
 S1=$(weighted 90 80 70 85 75)
@@ -153,9 +157,7 @@ check "分值越界 400" "$code" "400"
 code=$(req "$STU" POST /api/scores "{\"projectId\":$FIX_ID,\"items\":[{\"projectTemplateItemId\":999999,\"value\":80}]}")
 check "未知维度 400" "$code" "400"
 
-say "8. 第二位用户打分 → F 实时变化"
-code=$(req - POST /api/auth/register '{"username":"apitester2","password":"1234"}')
-STU2=$(jqr '.data.token')
+say "8. 第二位用户打分 → 全员评完自动冻结（v1.27）"
 S2=$(weighted 60 60 60 60 60)
 code=$(req "$STU2" POST /api/scores "{\"projectId\":$FIX_ID,\"items\":$(mk_review 60 60 60 60 60)}")
 check "第二位打分 200" "$code" "200"
@@ -163,6 +165,7 @@ code=$(req "$STU2" GET /api/projects -)
 F_LIVE=$(jqr ".data[] | select(.id==$FIX_ID) | .F")
 F_EXPECT=$(awk -v a="$S1B" -v b="$S2" 'BEGIN{printf "%.1f", int((a+b)/2*10+0.5)/10}')
 check "实时 F=均分 $F_EXPECT" "$F_LIVE" "$F_EXPECT"
+check "全员评完自动冻结 FINISHED" "$(jqr ".data[] | select(.id==$FIX_ID) | .status")" "FINISHED"
 
 say "9. 评分明细权限"
 code=$(req "$TEACHER" GET "/api/projects/$FIX_ID/scores" -)
@@ -193,13 +196,12 @@ check "排名含全部打分用户（≥2）" "$(jq '[.data[] | select(.accuracy
 check "apitester2 准确度 86.2" "$(jqr '.data[] | select(.name=="apitester2") | .accuracy')" "86.2"
 check "apitester 准确度 86.3" "$(jqr '.data[] | select(.name=="apitester") | .accuracy')" "86.3"
 
-say "12. 关闭评分 → F 冻结公布；重复关闭 409"
+say "12. 自动冻结后：重复关闭 409 / 结束后可见性 / 已结束不可打分"
+code=$(req "$TEACHER" GET /api/projects -)
+check "冻结后状态 FINISHED" "$(jqr ".data[] | select(.id==$FIX_ID) | .status")" "FINISHED"
+check "冻结后 F=$F_EXPECT" "$(jqr ".data[] | select(.id==$FIX_ID) | .F")" "$F_EXPECT"
 code=$(req "$TEACHER" POST "/api/projects/$FIX_ID/close" -)
-check "关闭评分 200" "$code" "200"
-check "状态 FINISHED" "$(jqr '.data.status')" "FINISHED"
-check "F 冻结为 $F_EXPECT" "$(jqr '.data.F')" "$F_EXPECT"
-code=$(req "$TEACHER" POST "/api/projects/$FIX_ID/close" -)
-check "重复关闭 409" "$code" "409"
+check "已冻结重复关闭 409" "$code" "409"
 code=$(req "$STU2" GET /api/projects -)
 check "结束后所有人可见 F" "$(jqr ".data[] | select(.id==$FIX_ID) | .F")" "$F_EXPECT"
 code=$(req "$STU" POST /api/scores "{\"projectId\":$FIX_ID,\"items\":$(mk_review 80 80 80 80 80)}")
