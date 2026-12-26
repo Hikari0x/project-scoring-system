@@ -13,8 +13,6 @@ const map = {
   // 项目状态机
   IMPORTED: { label: '已导入', cls: 'imported' },
   IN_REVIEW: { label: '评测中', cls: 'review' },
-  AWAITING_REVIEW: { label: '待审核', cls: 'awaiting' },
-  REJECTED: { label: '已驳回', cls: 'rejected' },
   PENDING: { label: '待评分', cls: 'pending' },
   SCORING: { label: '评分中', cls: 'scoring' },
   FINISHED: { label: '已结束', cls: 'finished' },
@@ -36,8 +34,6 @@ const cls = computed(() => map[props.status]?.cls || 'pending')
 }
 .imported { background: #E5E7EB; color: #4B5563; }
 .review { background: #EDE9FE; color: #6D28D9; }
-.awaiting { background: #DBEAFE; color: #1D4ED8; }
-.rejected { background: #FEE2E2; color: #B91C1C; }
 .pending { background: #FEF3C7; color: #B45309; }
 .scoring { background: #DCFCE7; color: #166534; }
 .finished { background: #E5E7EB; color: #4B5563; }

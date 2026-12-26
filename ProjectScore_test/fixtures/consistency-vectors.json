@@ -153,9 +153,7 @@
     "STARTING": "启动中",
     "RUNNING": "运行中",
     "STOPPED": "已回收",
-    "FAILED": "启动失败",
-    "AWAITING_REVIEW": "待审核",
-    "REJECTED": "已驳回"
+    "FAILED": "启动失败"
   },
   "scoreInput": [
     {

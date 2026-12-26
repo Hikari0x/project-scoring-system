@@ -122,7 +122,7 @@ cd web && npm run test:coverage         # Node 22 原生覆盖率，限定 src/*
 
 # E2E（一站式：准备 → 起后端 → 冒烟 → 清理，不用手工起服务）
 bash server/scripts/e2e-run.sh 8181
-bash scripts/v122-e2e.sh 8181                # v1.22 权限/审核链路专项，13 项真实后端 + 本地 git，禁止 mock
+bash scripts/v122-e2e.sh 8181                # 提交即评分/权限链路专项，真实后端 + 本地 git，禁止 mock
 # 注：e2e-reset.sh 用「重命名归档旧夹具」替代 rm -rf，避免环境的大批量删除保护误伤
 
 # 浏览器冒烟（门禁 8：真实 Chrome 遍历教师 4 页 + 学生 2 页，捕获 console error）
@@ -141,7 +141,7 @@ cd harmony && devecocli test --module entry  # 若 devecocli 在 PATH；否则 D
 
 **ohosTest 覆盖**（`harmony/entry/src/ohosTest/ets/test/`）：
 - `Format.test.ets`：`parseScoreInput` 8 个边界、`fHintOf` 5 个状态、`fmtScore` 4 个展示值、时间格式化 4 项
-- `StatusTag.test.ets`：12 个项目/运行状态标签（含 v1.22 `AWAITING_REVIEW` / `REJECTED`）+ 未知状态 + 配色非空
+- `StatusTag.test.ets`：10 个项目/运行状态标签 + 未知状态 + 配色非空
 - `List.test.ets`：Hypium 测试套注册入口
 
 被测逻辑已从页面私有方法抽为 `Format.ets` 的纯函数（`fHintOf` / `fmtScore`），列表页与详情页共用——既消除重复，也使无 UI 上下文时可断言。
@@ -169,4 +169,4 @@ cd harmony && devecocli test --module entry  # 若 devecocli 在 PATH；否则 D
 5. ✅ 补 puppeteer 浏览器冒烟（门禁 8 转 PASS；`scripts/browser-smoke-run.sh` + `web/test/browser-smoke.mjs`）
 6. 补 `docs/` 需求审计报告与可测试性审查报告
 7. ✅ 后端覆盖率提升至 71.2%（v1.21 新增 5 个测试类：异常处理器/模板/导入流程/项目边界/沙箱支撑；v1.22 新增 `OwnershipPermissionTest` 14 项）
-8. ✅ v1.22 归属人权限与审核链路纳入门禁（`scripts/v122-e2e.sh` 13 项真实链路，门禁 9 联动）
+8. ✅ 归属人权限与提交即评分链路纳入门禁（`scripts/v122-e2e.sh` 真实链路，门禁 9 联动）

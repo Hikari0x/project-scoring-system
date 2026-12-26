@@ -10,8 +10,8 @@ import { COLOR } from '../../common/Theme';
 import { canShowDeleteEntry } from '../../common/Format';
 
 /**
- * 学生「我的项目」（v1.22）：展示本人提交的项目（待审核/已驳回/已发布…），
- * 归属人标注、驳回原因、重新提交与删除（仅本人，后端再校验一次）。
+ * 学生「我的项目」：展示本人提交的项目（提交后直接评分中），
+ * 归属人标注与删除（仅本人，后端再校验一次）。
  */
 @Entry
 @Component
@@ -29,7 +29,7 @@ struct MyProjectsPage {
     try {
       const all: ProjectView[] = await ApiService.listProjects();
       const uid: number | undefined = AuthStore.currentUser?.id;
-      // 后端已按可见性返回：学生见已发布 + 自己提交的项目；这里按归属人过滤出「我的」
+      // 后端已按可见性返回：学生见已发布项目（含自己提交的）；这里按归属人过滤出「我的」
       this.projects = all.filter((p: ProjectView): boolean => p.publisherId === uid);
     } catch (e) {
       if (this.guard.isStale(seq)) {
@@ -58,20 +58,6 @@ struct MyProjectsPage {
 
   private openSubmit(): void {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/student/StudentSubmitPage' });
-  }
-
-  private async doResubmit(p: ProjectView): Promise<void> {
-    try {
-      await ApiService.resubmitProject(p.id);
-      promptAction.showToast({ message: '已重新提交，等待审核' });
-      await this.load();
-    } catch (e) {
-      if (isUnauthorized(e)) {
-        await this.forceLogout();
-        return;
-      }
-      promptAction.showToast({ message: errText(e, '重新提交失败') });
-    }
   }
 
   private async confirmDelete(p: ProjectView): Promise<void> {
@@ -123,20 +109,7 @@ struct MyProjectsPage {
           .width('100%')
       }
 
-      if (item.status === 'REJECTED' && item.reviewNote) {
-        Text(`驳回原因：${item.reviewNote}`)
-          .fontSize(13)
-          .fontColor(COLOR.danger)
-          .width('100%')
-      }
-
       Row({ space: 10 }) {
-        if (item.status === 'REJECTED') {
-          Button('重新提交')
-            .fontSize(13)
-            .height(32)
-            .onClick(() => { this.doResubmit(item); })
-        }
         if (canShowDeleteEntry(item.publisherId, AuthStore.currentUser?.id, false, item.builtin === true)) {
           Button('删除')
             .fontSize(13)
@@ -187,7 +160,7 @@ struct MyProjectsPage {
               ListItem() {
                 this.projectCard(item)
               }
-            }, (item: ProjectView) => `${item.id}-${item.status}-${item.reviewNote ?? ''}`)
+            }, (item: ProjectView) => `${item.id}-${item.status}`)
           }
           .width('100%')
         }

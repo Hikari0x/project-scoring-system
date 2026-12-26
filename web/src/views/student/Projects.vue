@@ -4,7 +4,7 @@
 
     <div class="toolbar">
       <button class="btn btn-primary" @click="openSubmit">提交我的 Git 项目</button>
-      <span class="text-muted hint">提交后进入待审核，由教师/管理员审核通过后进入正式评分列表；你只能删除自己提交的项目</span>
+      <span class="text-muted hint">提交成功后立即进入评分（无需审核），其他同学可打分；你只能删除自己提交的项目</span>
     </div>
 
     <div class="card">
@@ -17,18 +17,10 @@
               <span class="text-muted">（归属人：{{ p.publisherName || '—' }}）</span>
             </div>
             <div class="text-muted desc">{{ p.description }}</div>
-            <div class="row" v-if="p.status === 'REJECTED' && p.reviewNote">
-              <span class="label label-error">驳回原因：</span>
-              <span class="error-text">{{ p.reviewNote }}</span>
-            </div>
-            <div class="row" v-if="p.status === 'AWAITING_REVIEW'">
-              <span class="text-muted">等待教师审核；审核期间其他学生看不到该项目。</span>
-            </div>
             <div class="row" v-if="p.status === 'PENDING' || p.status === 'SCORING' || p.status === 'FINISHED'">
               <span class="text-muted">已发布，可在「项目测试与评分」中查看与打分（含自评）。</span>
             </div>
             <div class="row ops">
-              <button v-if="p.status === 'REJECTED'" class="btn btn-ghost" @click="onResubmit(p)">重新提交</button>
               <button v-if="p.demoUrl" class="btn btn-ghost" @click="openLink(p.demoUrl)">观看演示 ↗</button>
               <a v-if="repoLink(p)" class="link" :href="repoLink(p)" target="_blank" rel="noopener">仓库 ↗</a>
               <button class="btn btn-danger" @click="onDelete(p)">删除</button>
@@ -102,7 +94,7 @@
         <div class="modal-actions">
           <button class="btn btn-ghost" @click="showSubmit = false">取消</button>
           <button class="btn btn-primary" :disabled="submitting" @click="doSubmit">
-            {{ submitting ? '提交中…' : '提交审核' }}
+            {{ submitting ? '提交中…' : '提交项目' }}
           </button>
         </div>
       </div>
@@ -226,23 +218,13 @@ async function doSubmit() {
       templateId: form.templateId,
       weights,
     })
-    toast('已提交，等待教师审核', 'success')
+    toast('已提交，评分已开启', 'success')
     showSubmit.value = false
     await load()
   } catch (e) {
     toast(e.message || '提交失败', 'error')
   } finally {
     submitting.value = false
-  }
-}
-
-async function onResubmit(p) {
-  try {
-    await api.resubmitProject(p.id)
-    toast('已重新提交，等待审核', 'success')
-    await load()
-  } catch (e) {
-    toast(e.message || '重新提交失败', 'error')
   }
 }
 

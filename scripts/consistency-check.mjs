@@ -102,8 +102,15 @@ ok('TC-PERM-FN-delete', format.includes('export function canShowDeleteEntry') &&
   'Format.canShowDeleteEntry 存在且含归属判定');
 // 页面必须调用共享纯函数（防止改回散落判断导致口径漂移）
 ok('TC-PERM-CALL-detail-score', detailPage.includes('canShowScoreEntry'), '详情页用 canShowScoreEntry 控制打分入口');
+ok('TC-PERM-CALL-workbench-score', workbench.includes('canShowScoreEntry') && workbench.includes('参与评分'),
+  '教师工作台对齐 Web 端「参与评分」入口（教师/管理员计入 F）');
 ok('TC-PERM-CALL-workbench-delete', workbench.includes('canShowDeleteEntry'), '教师工作台用 canShowDeleteEntry 控制删除入口');
 ok('TC-PERM-CALL-myproj-delete', myProjects.includes('canShowDeleteEntry'), '学生我的项目用 canShowDeleteEntry 控制删除入口');
+// 与 Web 端 10s 轮询同步（开关评分/截止冻结/评分数据及时反映到移动端）
+ok('TC-SYNC-POLL-workbench', workbench.includes('setInterval') && workbench.includes('POLL_INTERVAL_MS'),
+  '教师工作台 10s 轮询与 Web 端同步');
+ok('TC-SYNC-POLL-list', listPage.includes('setInterval') && listPage.includes('POLL_INTERVAL_MS'),
+  '学生项目列表 10s 轮询与 Web 端同步');
 // ApiService 必须提供教师删除方法（后端接口已存在）
 ok('TC-PERM-API-teacher-delete', read(path.join(HM, 'service/ApiService.ets')).includes('deleteTeacherProject'),
   'ApiService 提供 deleteTeacherProject');

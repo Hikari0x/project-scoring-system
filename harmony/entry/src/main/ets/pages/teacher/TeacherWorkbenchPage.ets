@@ -7,15 +7,19 @@ import { StatusTag } from '../../components/StatusTag';
 import { ActionChip } from '../../components/ActionChip';
 import { ListStateView } from '../../components/ListStateView';
 import { COLOR } from '../../common/Theme';
-import { contentKey, fmtDateTime, toLocalDateTimeStr, canShowDeleteEntry } from '../../common/Format';
+import {
+  contentKey, fmtDateTime, toLocalDateTimeStr, canShowDeleteEntry, canShowScoreEntry
+} from '../../common/Format';
 
 /**
  * 教师工作台（项目管理，全状态可见）。
- * - 操作按状态显示：内部评测 / 开启评分 / 关闭评分 / 运行测试 / 回收环境 / 评分明细；
+ * - 操作按状态显示：内部评测 / 开启评分 / 关闭评分 / 参与评分 / 运行测试 / 回收环境 / 评分明细；
  * - 开启评分两种方式：不限时（手动关闭才结束）/ 限时（1~720 小时后自动结束，F 冻结公布）；
- * - 下拉刷新 + 请求序号守卫防竞态；401 自动清理登录态回登录页；
- * - 单操作 busy 锁防重复点击；回收/关闭均二次确认。
+ * - 参与评分：与 Web 端一致，教师/管理员可对评分中项目打分并计入 F（禁止给自己项目打分）；
+ * - 下拉刷新 + 10s 轮询（与 Web 端同步项目状态/评分数据）+ 请求序号守卫防竞态；
+ * - 401 自动清理登录态回登录页；单操作 busy 锁防重复点击；回收/关闭均二次确认。
  */
+const POLL_INTERVAL_MS: number = 10000;
 @Entry
 @Component
 struct TeacherWorkbenchPage {
@@ -30,9 +34,33 @@ struct TeacherWorkbenchPage {
   @State openError: string = '';
 
   private guard: LoadGuard = new LoadGuard();
+  private pollTimer: number = -1;
 
   onPageShow(): void {
     this.load();
+    this.startPolling();
+  }
+
+  onPageHide(): void {
+    this.stopPolling();
+  }
+
+  /** 与 Web 教师端保持一致：每 10s 刷新，及时反映开关评分/截止冻结/其他评委打分。 */
+  private startPolling(): void {
+    this.stopPolling();
+    this.pollTimer = setInterval(() => {
+      if (this.busy || this.openTarget !== null) {
+        return;
+      }
+      this.load();
+    }, POLL_INTERVAL_MS);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== -1) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = -1;
+    }
   }
 
   private async load(): Promise<void> {
@@ -127,10 +155,6 @@ struct TeacherWorkbenchPage {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/TeacherImportPage' });
   }
 
-  private openAudit(): void {
-    this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/TeacherAuditPage' });
-  }
-
   private openRanking(): void {
     this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/TeacherRankingPage' });
   }
@@ -147,6 +171,12 @@ struct TeacherWorkbenchPage {
   private openScores(item: ProjectView): void {
     const params: ProjectRouteParams = { projectId: item.id };
     this.getUIContext().getRouter().pushUrl({ url: 'pages/teacher/ProjectScoresPage', params: params });
+  }
+
+  /** 教师/管理员参与评分：复用 ScorePage（GET my-score 预填 + POST /api/scores 计入 F） */
+  private openScore(item: ProjectView): void {
+    const params: ProjectRouteParams = { projectId: item.id };
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/ScorePage', params: params });
   }
 
   private askOpen(item: ProjectView): void {
@@ -295,13 +325,15 @@ struct TeacherWorkbenchPage {
           .maxLines(2)
       }
 
-      Row({ space: 12 }) {
+      Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
         Text(`${item.n} 人评分`)
           .fontSize(13)
           .fontColor(COLOR.textLight)
+          .margin({ right: 12 })
         Text(`F：${item.F === undefined ? '—' : item.F.toFixed(1)}`)
           .fontSize(13)
           .fontColor(COLOR.primary)
+          .margin({ right: 12 })
         Text(`评测分：${item.reviewScore === undefined ? '—' : item.reviewScore.toFixed(1)}`)
           .fontSize(13)
           .fontColor(COLOR.textLight)
@@ -348,6 +380,15 @@ struct TeacherWorkbenchPage {
             chipColor: COLOR.danger,
             chipEnabled: !this.busy,
             onChipTap: () => { this.askClose(item); }
+          })
+        }
+        // 教师/管理员参与评分（与 Web 端「参与评分」对齐；归属人自评由后端 403 拦截，此处隐藏入口）
+        if (canShowScoreEntry(item.status, item.publisherId, AuthStore.currentUser?.id)) {
+          ActionChip({
+            chipLabel: '参与评分',
+            chipColor: COLOR.success,
+            chipEnabled: !this.busy,
+            onChipTap: () => { this.openScore(item); }
           })
         }
         if (this.canRun(item)) {
@@ -397,10 +438,13 @@ struct TeacherWorkbenchPage {
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(COLOR.text)
-          Blank()
           Text(AuthStore.currentUser?.username ?? '')
             .fontSize(14)
             .fontColor(COLOR.textLight)
+            .layoutWeight(1)
+            .textAlign(TextAlign.End)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text('退出')
             .fontSize(14)
             .fontColor(COLOR.primary)
@@ -410,14 +454,14 @@ struct TeacherWorkbenchPage {
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 8 })
 
-        Row({ space: 8 }) {
+        // 工具栏自动换行：管理员多出「教师账号」入口时不会挤出屏幕导致点不到
+        Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
           Button('导入 Git 项目')
             .fontSize(14)
             .height(36)
             .backgroundColor(COLOR.primary)
+            .margin({ right: 8, bottom: 8 })
             .onClick(() => { this.openImport(); })
-          Blank()
-          ActionChip({ chipLabel: '待审核', onChipTap: () => { this.openAudit(); } })
           ActionChip({ chipLabel: '学生得分', onChipTap: () => { this.openRanking(); } })
           // 教师账号管理仅管理员可见（v1.26；真实权限由后端 requireAdmin 判定）
           if (AuthStore.currentUser?.admin === true) {
@@ -425,7 +469,7 @@ struct TeacherWorkbenchPage {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: 8 })
+        .padding({ left: 16, right: 16, bottom: 4 })
 
         Refresh({ refreshing: this.loading }) {
           ListStateView({

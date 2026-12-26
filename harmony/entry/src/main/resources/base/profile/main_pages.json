@@ -13,7 +13,6 @@
     "pages/teacher/TeacherAccountsPage",
     "pages/teacher/ProjectScoresPage",
     "pages/student/StudentSubmitPage",
-    "pages/student/MyProjectsPage",
-    "pages/teacher/TeacherAuditPage"
+    "pages/student/MyProjectsPage"
   ]
 }

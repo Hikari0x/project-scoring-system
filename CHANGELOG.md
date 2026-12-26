@@ -1,6 +1,18 @@
 # 变更记录（CHANGELOG）
 
-版本约定：**一天一个版本，取当天最高版号**；同一天的多轮迭代并入该版本条目，在开头列出迭代链，保留可追溯性。本文件按时间倒序排列。事实锚点以最新条目（v1.30）为准，与 `docs/08-开发指南.md` 一致。
+版本约定：**一天一个版本，取当天最高版号**；同一天的多轮迭代并入该版本条目，在开头列出迭代链，保留可追溯性。本文件按时间倒序排列。事实锚点以最新条目（v1.31）为准，与 `docs/08-开发指南.md` 一致。
+
+## v1.31 · 删除学生提交审核功能，提交即评分（2026-12-26）
+
+> 学生提交审核链路报错，按需求彻底删除审核功能：学生提交 Git 项目 clone 成功后直接 `SCORING`，无需审核与手动开启评分。教师内部评测与归属人删除权限保持不变。
+
+| 项 | 内容 |
+|---|---|
+| 后端 | `ProjectImportService.submitStudentProject` 恢复 `SCORING` + 默认 168h 截止时间；删除 `audit-score`/`approve`/`reject`/`resubmit` 4 个接口与 `ProjectService` 审核方法，删除 `ProjectStatus.AWAITING_REVIEW`/`REJECTED`、`Project.reviewer`、`ProjectView.reviewerName`、`RejectRequest` |
+| Web 端 | 删除 `/teacher/review` 路由与 `ReviewQueue.vue`、4 处「待审核」菜单、审核 API 封装与状态标签；提交按钮改为「提交项目」，提示改为提交即评分 |
+| 鸿蒙端 | 删除 `TeacherAuditPage` 与 `main_pages.json` 注册、工作台「待审核」入口、审核 API/模型与「重新提交/驳回原因」UI；提交按钮与提示同步 |
+| 测试与文档 | 后端单测、`v122-e2e.sh`（新增审核接口 404 断言）、一致性向量与需求/API/数据库/开发指南/CHANGELOG 同步 |
+| 验证 | 后端 110/110、api-check 91/91、E2E 62/0、v122 专项 19/0、Web 19/19 + build、鸿蒙 BUILD SUCCESSFUL、一致性 55/55 |
 
 ## v1.30 · 上线收口：门禁 7 接口契约接入 + 文档漂移清理（2026-12-25）
 
@@ -12,6 +24,7 @@
 | api-check 口径更新 | `server/scripts/api-check.sh` 适配 v1.15/v1.27：Git 导入项目 `runCommand` 为空（`runnable=false`，v1.15 起只走远端仓库）；提前注册第二位学生作「未评分应评评委」，避免首评即触发全员评完自动冻结；新增「全员评完自动冻结 FINISHED」断言；「关闭评分 200」改为「已冻结重复关闭 409」 |
 | 文档漂移清理 | `docs/01-需求文档.md` §9.3 删除「移动端 3 页占位待接入」过时边界（鸿蒙 15 页已实现）；§9.2 IMPORT-02 注明「学生调用教师导入接口 403（学生提交走自己的接口）」；`ProjectScore_test/README.md` 一致性项数 42/46 → 54、门禁 7 状态与覆盖率数字同步；`CHANGELOG`/`docs/08` 账号漂移反例 `lht/123456` vs `lht/123456` 笔误 |
 | 验证 | 启用 colima Docker 后九项门禁真跑 **9 PASS / 0 FAIL / 0 SKIP**：门禁 1 后端 116 测试 + 覆盖率 73.5%（1261/1716）；门禁 2 前端 19/19 + build；门禁 3 鸿蒙真编译 BUILD SUCCESSFUL；门禁 4 一致性 54/54；门禁 7 api-check 91/91；门禁 8 console error=0；门禁 9 E2E 62/0 + v1.27 专项 19/0 |
+| 缺陷修复（同日迭代） | ① `ProjectImportService.submitStudentProject` 恢复 `AWAITING_REVIEW`，学生提交不再跳过审核直接 `SCORING`（含审核把关单测与 E2E）；② 鸿蒙教师工作台补齐「参与评分」入口（与 Web 端一致，教师/管理员评分计入 F）+ 教师/学生列表 10s 轮询同步；③ 修复鸿蒙端教师工作台工具栏、学生项目列表页头及 F/提示行的窄屏越界，所有按钮可点击；一致性校验新增入口与轮询守卫（57 项） |
 
 ## v1.29 · 约束反金字塔：文档瘦身 + 鸿蒙端核心功能补齐（2026-12-17）
 

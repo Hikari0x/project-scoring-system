@@ -55,9 +55,6 @@
 | import | 400 | 权重合计必须等于 100%（当前 N%）；Git 仓库克隆失败：…；无法识别项目技术栈… |
 | review | 400 | 评分模板不存在；权重需在 0~100 之间 |
 | delete | 403 | 只能删除自己上传的项目；内置演示项目不可删除 |
-| audit/approve/reject | 409 | 仅「待审核」项目可操作 |
-| reject | 400 | 驳回原因不能为空 |
-| resubmit | 403 | 只能重新提交自己的项目 |
 | open | 409 | 仅「待评分/已结束」项目可开启评分 |
 | open | 400 | 登录身份仅支持 TEACHER（教师）或 STUDENT（学生） |
 | scores | 400 | 维度 id 与分值不能为空；维度「X」不在该项目维度快照中 |
@@ -162,7 +159,7 @@
 
 ### 2.1 GET /api/projects（登录）
 
-项目列表。**可见性（v1.22 调整）**：教师/管理员见全部项目；学生见已发布项目（`PENDING/SCORING/FINISHED`）**+ 自己提交的项目**（`AWAITING_REVIEW/REJECTED`，其他学生不可见）。**F 可见性**：`FINISHED` 全员公布并冻结；`SCORING` 时 TEACHER 始终可见、STUDENT 仅本人已提交该项目评分后可见（未提交为 null，防照抄）；`PENDING` 为 null。教师额外返回评测分/启动命令/截止时间。
+项目列表。**可见性**：教师/管理员见全部项目；学生见已发布项目（`PENDING/SCORING/FINISHED`，学生提交后直接 `SCORING`）。**F 可见性**：`FINISHED` 全员公布并冻结；`SCORING` 时 TEACHER 始终可见、STUDENT 仅本人已提交该项目评分后可见（未提交为 null，防照抄）；`PENDING` 为 null。教师额外返回评测分/启动命令/截止时间。
 
 **响应 `data`：`Project[]`**
 
@@ -171,10 +168,9 @@
 | id | long | 项目 id |
 | title / description / repoUrl | string | 标题 / 描述 / Git 地址（内置为 `builtin://library-system`） |
 | demoUrl | string? | 演示材料链接（视频/截图页/发布页）；不可运行项目（移动端/桌面/游戏源码等）的核心评分证据 |
-| status | string | `IMPORTED/IN_REVIEW/AWAITING_REVIEW/REJECTED/PENDING/SCORING/FINISHED`（后两者 v1.22 新增） |
+| status | string | `IMPORTED/IN_REVIEW/PENDING/SCORING/FINISHED` |
 | publisherName | string | 归属人展示名（添加项目的教师或提交项目的学生） |
-| publisherId | long | 归属人用户 id（v1.22，前端据此判断删除/重新提交权限） |
-| reviewerName | string? | 审核人展示名（学生项目被审核后；v1.22） |
+| publisherId | long | 归属人用户 id（前端据此判断删除权限） |
 | createdAt / closedAt | datetime? | 创建 / 关闭评分时间（可空） |
 | scoringDeadline | datetime? | 评分截止时间（SCORING 时有值） |
 | n | long | 评分人数 |
@@ -282,27 +278,13 @@
 
 **错误**：`409` 仅「已导入/评测中」可评测；`400` 维度未覆盖/分值越界。
 
-### 2.2.2 POST /api/student/projects/import（STUDENT，v1.22 / v1.27 变更）
+### 2.2.2 POST /api/student/projects/import（STUDENT）
 
-学生提交自己的 Git 项目：与教师导入同流程（clone → 识别 → 维度快照），`publisher` = 当前学生。**v1.27 变更**：clone 成功后 `status=SCORING`，**立即进入评分列表、其他同学可立刻打分**；`scoringDeadline = now + app.scoring.default-duration-hours`（默认 168h，教师可后续修改）。审核动作从评分主链路解耦，不再阻断。请求体与 [2.2](#22-post-apiteacherprojectsimportteacher) 相同（repoUrl / title / description / demoUrl / templateId / weights）。
+学生提交自己的 Git 项目：与教师导入同流程（clone → 识别 → 维度快照），`publisher` = 当前学生。**无审核环节**：clone 成功后 `status=SCORING`，`scoringDeadline = now + app.scoring.default-duration-hours`（默认 168h），其他学生可立即打分（本人禁止自评）。请求体与 [2.2](#22-post-apiteacherprojectsimportteacher) 相同（repoUrl / title / description / demoUrl / templateId / weights）。
 
 **成功 200**：`Project`（status=SCORING，含 scoringDeadline）。**错误**：`400` 权重/克隆失败；`404` 模板不存在。
 
-### 2.3.1 POST /api/projects/{id}/audit-score（TEACHER，v1.22）
-
-对待审核项目逐维度打分（参考分，**不阻断发布、不计 F**）。请求体同 2.3 的 `{items, note}`。**前置**：项目状态须为 `AWAITING_REVIEW`。**成功 200**：`Project`（status 不变，reviewScore/reviewNote 落库）。
-
-### 2.3.2 POST /api/projects/{id}/approve（TEACHER，v1.22）
-
-审核通过：`AWAITING_REVIEW` → `PENDING`，进入正式评分列表。记录审核人为 `reviewer`。**前置**：仅 `AWAITING_REVIEW`。**成功 200**：`Project`（status=PENDING）。**错误**：`409` 状态不允许。
-
-### 2.3.3 POST /api/projects/{id}/reject（TEACHER，v1.22）
-
-审核驳回：`AWAITING_REVIEW` → `REJECTED`，须填原因。**请求体**：`{ "reason": string(必填, ≤500) }`。**成功 200**：`Project`（status=REJECTED，reviewNote=原因）。
-
-### 2.3.4 POST /api/student/projects/{id}/resubmit（STUDENT，v1.22）
-
-学生重新提交被驳回的项目：`REJECTED` → `AWAITING_REVIEW`，清空审核人与驳回原因。**前置**：仅 `REJECTED`，且当前用户是归属人。**成功 200**：`Project`（status=AWAITING_REVIEW）。**错误**：`403` 非归属人；`409` 状态不允许。
+> 原学生项目审核相关接口（`audit-score` / `approve` / `reject` / `resubmit`）已全部删除，调用返回 404。
 
 ### 2.4 POST /api/projects/{id}/open（TEACHER）
 

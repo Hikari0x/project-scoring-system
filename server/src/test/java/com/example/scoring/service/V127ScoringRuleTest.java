@@ -121,6 +121,19 @@ class V127ScoringRuleTest {
                 .thenReturn(Optional.of(s));
     }
 
+    // ============ 提交即评分（无审核环节） ============
+
+    @Test
+    @DisplayName("学生提交即评分：SCORING 项目无需审核可直接打分")
+    void submittedProjectCanBeScoredDirectly() {
+        Project p = project(15L, owner, ProjectStatus.SCORING);
+        when(scoreRepository.findByProjectId(15L)).thenReturn(List.of());
+        when(scoreRepository.save(any(Score.class))).thenAnswer(inv -> inv.getArgument(0));
+        scoreService.submitScore(15L, items(90), 2L);
+        verify(scoreRepository).save(any(Score.class));
+        assertEquals(ProjectStatus.SCORING, p.getStatus());
+    }
+
     // ============ 禁止自评 ============
 
     @Test

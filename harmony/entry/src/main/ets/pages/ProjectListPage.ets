@@ -8,9 +8,11 @@ import { ListStateView } from '../components/ListStateView';
 import { COLOR } from '../common/Theme';
 import { contentKey, fHintOf, fmtScore } from '../common/Format';
 
+const POLL_INTERVAL_MS: number = 10000;
+
 /**
  * 项目测试列表（学生视角，仅已发布项目）。
- * - 下拉刷新；请求序号守卫，避免快速刷新时旧响应覆盖新列表；
+ * - 下拉刷新 + 10s 轮询（与 Web 学生端实时同步项目状态/F）+ 请求序号守卫防竞态；
  * - 401（登录过期）自动清理登录态并回登录页；
  * - 空态 / 错误态 / 首屏加载分别有对应展示；退出登录二次确认防误触。
  */
@@ -22,6 +24,26 @@ struct ProjectListPage {
   @State error: string = '';
 
   private guard: LoadGuard = new LoadGuard();
+  private pollTimer: number = -1;
+
+  onPageShow(): void {
+    this.load();
+    this.stopPolling();
+    this.pollTimer = setInterval(() => {
+      this.load();
+    }, POLL_INTERVAL_MS);
+  }
+
+  onPageHide(): void {
+    this.stopPolling();
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== -1) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = -1;
+    }
+  }
 
   private async load(): Promise<void> {
     const seq: number = this.guard.begin();
@@ -47,10 +69,6 @@ struct ProjectListPage {
         this.loading = false;
       }
     }
-  }
-
-  aboutToAppear(): void {
-    this.load();
   }
 
   private async forceLogout(): Promise<void> {
@@ -89,30 +107,39 @@ struct ProjectListPage {
 
   build() {
     Column() {
-      Row() {
-        Text('项目测试与评分')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(COLOR.text)
-        Blank()
-        Text(AuthStore.currentUser?.username ?? '')
-          .fontSize(14)
-          .fontColor(COLOR.textLight)
-        Text('我的项目')
-          .fontSize(14)
-          .fontColor(COLOR.primary)
-          .margin({ left: 12 })
-          .onClick(() => { this.getUIContext().getRouter().pushUrl({ url: 'pages/student/MyProjectsPage' }); })
-        Text('我的得分')
-          .fontSize(14)
-          .fontColor(COLOR.primary)
-          .margin({ left: 12 })
-          .onClick(() => { this.getUIContext().getRouter().pushUrl({ url: 'pages/MinePage' }); })
-        Text('退出')
-          .fontSize(14)
-          .fontColor(COLOR.primary)
-          .margin({ left: 12 })
-          .onClick(() => { this.confirmLogout(); })
+      // 页头拆两行：窄屏下「我的项目 / 我的得分 / 退出」不会被挤出屏幕
+      Column({ space: 8 }) {
+        Row() {
+          Text('项目测试与评分')
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(COLOR.text)
+          Text(AuthStore.currentUser?.username ?? '')
+            .fontSize(14)
+            .fontColor(COLOR.textLight)
+            .layoutWeight(1)
+            .textAlign(TextAlign.End)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('退出')
+            .fontSize(14)
+            .fontColor(COLOR.primary)
+            .margin({ left: 12 })
+            .onClick(() => { this.confirmLogout(); })
+        }
+        .width('100%')
+
+        Row({ space: 20 }) {
+          Text('我的项目')
+            .fontSize(14)
+            .fontColor(COLOR.primary)
+            .onClick(() => { this.getUIContext().getRouter().pushUrl({ url: 'pages/student/MyProjectsPage' }); })
+          Text('我的得分')
+            .fontSize(14)
+            .fontColor(COLOR.primary)
+            .onClick(() => { this.getUIContext().getRouter().pushUrl({ url: 'pages/MinePage' }); })
+        }
+        .width('100%')
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -154,29 +181,35 @@ struct ProjectListPage {
           .fontWeight(FontWeight.Medium)
           .fontColor(COLOR.text)
           .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         StatusTag({ status: item.status })
         Text(`（${item.n} 人评分）`)
           .fontSize(13)
           .fontColor(COLOR.textLight)
       }
+      .width('100%')
       if (item.description) {
         Text(item.description)
           .fontSize(14)
           .fontColor(COLOR.textLight)
           .maxLines(2)
       }
-      Row({ space: 8 }) {
+      Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
         Text('项目最终成绩 F：')
           .fontSize(14)
           .fontColor(COLOR.textLight)
+          .margin({ right: 8 })
         Text(fmtScore(item.F))
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor(COLOR.primary)
+          .margin({ right: 8 })
         Text(this.fHint(item))
           .fontSize(13)
           .fontColor(COLOR.textLight)
       }
+      .width('100%')
       if (item.status === 'SCORING' && item.scoringDeadline) {
         Text(`评分截止：${this.fmtDeadline(item.scoringDeadline)}（到期自动结束）`)
           .fontSize(13)

@@ -22,6 +22,8 @@ export struct PageHeader {
         .fontSize(16)
         .fontWeight(FontWeight.Bold)
         .fontColor(COLOR.text)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 12, bottom: 8 })

@@ -29,7 +29,6 @@ public record ProjectView(
         ProjectStatus status,
         String publisherName,
         Long publisherId,
-        String reviewerName,
         LocalDateTime createdAt,
         LocalDateTime closedAt,
         LocalDateTime scoringDeadline,

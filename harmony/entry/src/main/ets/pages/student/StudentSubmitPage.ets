@@ -14,10 +14,10 @@ import { parseScoreInput } from '../../common/Format';
 import { PageHeader } from '../../components/PageHeader';
 
 /**
- * 学生提交 Git 项目（进入待审核）。
+ * 学生提交 Git 项目（提交即评分，无审核环节）。
  * - 仓库地址必填；标题/描述选填，留空后端自动获取（仓库名 / README 首段）；
  * - 评分模板必选；权重默认取模板值，可微调，合计必须 100%；
- * - 导入 = 后端 clone → 识别技术栈 → 状态 IMPORTED，成功后返回工作台刷新。
+ * - 导入 = 后端 clone → 识别技术栈 → 直接进入 SCORING，成功后返回工作台刷新。
  */
 @Entry
 @Component
@@ -124,7 +124,7 @@ struct StudentSubmitPage {
       };
       const created: ProjectView = await ApiService.submitStudentProject(req);
       promptAction.showToast({
-        message: '已提交，等待教师审核'
+        message: '已提交，评分已开启'
       });
       this.getUIContext().getRouter().back();
     } catch (e) {
@@ -149,7 +149,7 @@ struct StudentSubmitPage {
 
       Scroll() {
         Column({ space: 14 }) {
-          Text('提交后进入待审核，教师审核通过后进入评分列表；你只能删除自己提交的项目。')
+          Text('提交成功后立即进入评分（无需审核），其他同学可打分；你只能删除自己提交的项目。')
             .fontSize(13)
             .fontColor(COLOR.textLight)
             .width('100%')
@@ -275,7 +275,7 @@ struct StudentSubmitPage {
               .width('100%')
           }
 
-          Button(this.importing ? '提交中…' : '提交审核')
+          Button(this.importing ? '提交中…' : '提交项目')
             .width('100%')
             .backgroundColor(COLOR.primary)
             .enabled(!this.importing)

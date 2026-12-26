@@ -97,7 +97,7 @@ class ProjectImportServiceFlowTest {
     }
 
     @Test
-    @DisplayName("v1.27 学生提交即评分：真实 git clone 后状态 SCORING 且截止时间自动设置")
+    @DisplayName("学生提交：真实 git clone 后直接进入 SCORING 并自动设置评分截止时间")
     void submitStudentProject_autoStartScoring() throws Exception {
         User student = new User();
         student.setId(1L);

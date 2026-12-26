@@ -37,8 +37,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Git 项目导入：clone 到文件系统 data/projects/{id}/workspace，识别技术栈生成启动命令，
  * 从所选评分模板复制维度快照（可微调权重，合计 100%）。
- * 教师调用导入后进入 IMPORTED 等待内部评测；学生提交（v1.22）进入 AWAITING_REVIEW 等待审核。
- * 归属人始终是调用者（教师或学生），删除权限按此判定。
+ * 教师调用导入后进入 IMPORTED 等待内部评测；学生提交 clone 成功后直接进入 SCORING
+ * （无审核环节，自动设置评分截止时间），归属人始终是调用者（教师或学生），删除权限按此判定。
  */
 @Service
 public class ProjectImportService {
@@ -55,7 +55,7 @@ public class ProjectImportService {
     @Value("${app.run.data-dir:./data/projects}")
     private String dataDir;
 
-    /** v1.27：学生提交即评分，默认评分时长（小时）。 */
+    /** 学生提交即评分：默认评分时长（小时），截止时间 = 提交时刻 + 该时长。 */
     @Value("${app.scoring.default-duration-hours:168}")
     private long defaultDurationHours;
 
@@ -79,9 +79,8 @@ public class ProjectImportService {
     }
 
     /**
-     * 学生提交项目（v1.22 归属 / v1.27 提交即评分）：与教师导入同流程，归属人为学生，
+     * 学生提交项目：与教师导入同流程，归属人为学生；无审核环节，
      * clone 成功后立即进入 SCORING，截止时间 = now + app.scoring.default-duration-hours。
-     * 审核流程从评分主链路解耦（AWAITING_REVIEW/REJECTED 保留为可选质量标记）。
      */
     @Transactional
     public Project submitStudentProject(ImportProjectRequest request, Long studentId) {

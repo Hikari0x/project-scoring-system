@@ -10,7 +10,6 @@ import {
   ProjectView,
   RankingRow,
   RegisterRequest,
-  RejectRequest,
   ReviewRequest,
   ScoreView,
   SubmitScoreRequest,
@@ -62,9 +61,9 @@ export class ApiService {
     });
   }
 
-  // ===== v1.22 学生提交项目与审核 =====
+  // ===== 学生提交项目（无审核，提交即评分） =====
 
-  /** 学生提交自己的 Git 项目：进入 AWAITING_REVIEW（待审核） */
+  /** 学生提交自己的 Git 项目：clone 成功后直接进入 SCORING */
   static submitStudentProject(req: ImportProjectRequest): Promise<ProjectView> {
     return HttpUtil.request<ProjectView>('/api/student/projects/import', {
       method: http.RequestMethod.POST,
@@ -85,41 +84,6 @@ export class ApiService {
   static deleteTeacherProject(projectId: number): Promise<void> {
     return HttpUtil.request<void>(`/api/teacher/projects/${projectId}`, {
       method: http.RequestMethod.DELETE,
-      token: AuthStore.tokenValue
-    });
-  }
-
-  /** 学生重新提交被驳回的项目：REJECTED → AWAITING_REVIEW */
-  static resubmitProject(projectId: number): Promise<ProjectView> {
-    return HttpUtil.request<ProjectView>(`/api/student/projects/${projectId}/resubmit`, {
-      method: http.RequestMethod.POST,
-      token: AuthStore.tokenValue
-    });
-  }
-
-  /** 教师对待审核项目打分（参考分，不阻断发布、不计 F） */
-  static auditScore(projectId: number, req: ReviewRequest): Promise<ProjectView> {
-    return HttpUtil.request<ProjectView>(`/api/projects/${projectId}/audit-score`, {
-      method: http.RequestMethod.POST,
-      body: req,
-      token: AuthStore.tokenValue
-    });
-  }
-
-  /** 教师审核通过：AWAITING_REVIEW → PENDING */
-  static approveProject(projectId: number): Promise<ProjectView> {
-    return HttpUtil.request<ProjectView>(`/api/projects/${projectId}/approve`, {
-      method: http.RequestMethod.POST,
-      token: AuthStore.tokenValue
-    });
-  }
-
-  /** 教师审核驳回：AWAITING_REVIEW → REJECTED（须填原因） */
-  static rejectProject(projectId: number, reason: string): Promise<ProjectView> {
-    const body: RejectRequest = { reason: reason };
-    return HttpUtil.request<ProjectView>(`/api/projects/${projectId}/reject`, {
-      method: http.RequestMethod.POST,
-      body: body,
       token: AuthStore.tokenValue
     });
   }

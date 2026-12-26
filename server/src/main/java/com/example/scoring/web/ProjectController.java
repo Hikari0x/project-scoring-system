@@ -4,7 +4,6 @@ import com.example.scoring.common.ApiResponse;
 import com.example.scoring.dto.ImportProjectRequest;
 import com.example.scoring.dto.OpenScoringRequest;
 import com.example.scoring.dto.ProjectView;
-import com.example.scoring.dto.RejectRequest;
 import com.example.scoring.dto.ReviewRequest;
 import com.example.scoring.dto.UpdateProjectRequest;
 import com.example.scoring.security.AdminPolicy;
@@ -66,7 +65,7 @@ public class ProjectController {
                 true, SecurityUtils.currentUserId()));
     }
 
-    /** 学生提交自己的 Git 项目（v1.22）：进入 AWAITING_REVIEW，归属人为当前学生。 */
+    /** 学生提交自己的 Git 项目：clone 成功后直接进入 SCORING，归属人为当前学生，无审核环节。 */
     @PostMapping("/api/student/projects/import")
     @PreAuthorize("hasRole('STUDENT')")
     public ApiResponse<ProjectView> submitStudentProject(@Valid @RequestBody ImportProjectRequest request) {
@@ -96,38 +95,6 @@ public class ProjectController {
     public ApiResponse<ProjectView> review(@PathVariable Long id,
                                            @Valid @RequestBody ReviewRequest request) {
         return ApiResponse.ok(projectService.review(id, request));
-    }
-
-    // ===== v1.22 学生项目审核（教师/管理员） =====
-
-    /** 对待审核项目逐维度打分（参考分，不阻断发布、不计 F）。 */
-    @PostMapping("/api/projects/{id}/audit-score")
-    @PreAuthorize("hasRole('TEACHER')")
-    public ApiResponse<ProjectView> auditScore(@PathVariable Long id,
-                                               @Valid @RequestBody ReviewRequest request) {
-        return ApiResponse.ok(projectService.auditScore(id, request, SecurityUtils.currentUserId()));
-    }
-
-    /** 审核通过：AWAITING_REVIEW → PENDING。 */
-    @PostMapping("/api/projects/{id}/approve")
-    @PreAuthorize("hasRole('TEACHER')")
-    public ApiResponse<ProjectView> approve(@PathVariable Long id) {
-        return ApiResponse.ok(projectService.approve(id, SecurityUtils.currentUserId()));
-    }
-
-    /** 审核驳回：AWAITING_REVIEW → REJECTED，须填原因。 */
-    @PostMapping("/api/projects/{id}/reject")
-    @PreAuthorize("hasRole('TEACHER')")
-    public ApiResponse<ProjectView> reject(@PathVariable Long id,
-                                           @Valid @RequestBody RejectRequest request) {
-        return ApiResponse.ok(projectService.reject(id, request.reason(), SecurityUtils.currentUserId()));
-    }
-
-    /** 学生重新提交被驳回的项目：REJECTED → AWAITING_REVIEW。 */
-    @PostMapping("/api/student/projects/{id}/resubmit")
-    @PreAuthorize("hasRole('STUDENT')")
-    public ApiResponse<ProjectView> resubmit(@PathVariable Long id) {
-        return ApiResponse.ok(projectService.resubmit(id, SecurityUtils.currentUserId()));
     }
 
     /** 开启评分：PENDING/FINISHED → SCORING，须传未来截止时间（到期自动结束）。 */

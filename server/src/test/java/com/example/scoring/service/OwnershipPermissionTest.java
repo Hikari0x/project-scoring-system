@@ -13,7 +13,6 @@ import com.example.scoring.domain.repository.ScoreItemRepository;
 import com.example.scoring.domain.repository.ScoreRepository;
 import com.example.scoring.domain.repository.UserRepository;
 import com.example.scoring.dto.ProjectView;
-import com.example.scoring.dto.ReviewRequest;
 import com.example.scoring.dto.ScoreItemRequest;
 import com.example.scoring.security.AdminPolicy;
 import com.example.scoring.security.LoginUser;
@@ -33,7 +32,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * v1.22 归属人权限与审核流程红线测试。
+ * 归属人权限与项目可见性红线测试。
  * 仓储用 Mockito 隔离，权限判定 / 状态机 / 可见性走真实业务代码（不 mock 算法与规则）。
  */
 class OwnershipPermissionTest {
@@ -151,119 +150,30 @@ class OwnershipPermissionTest {
         assertFalse(adminPolicy.isAdmin(LoginUser.from(otherTeacher)));
     }
 
-    // ============ 审核流程 ============
-
-    private ReviewRequest reviewRequest(int value) {
-        ProjectTemplateItem dim = new ProjectTemplateItem();
-        dim.setId(100L);
-        dim.setWeight(100);
-        when(itemRepository.findByProjectId(any())).thenReturn(List.of(dim));
-        return new ReviewRequest(List.of(new ScoreItemRequest(100L, value)), "参考分");
-    }
-
-    @Test
-    @DisplayName("审核打分：落库但不改变待审核状态，不计 F")
-    void auditScoreDoesNotPublish() {
-        Project p = project(20L, owner, ProjectStatus.AWAITING_REVIEW);
-        ProjectView v = projectService.auditScore(20L, reviewRequest(85), 3L);
-        assertEquals(ProjectStatus.AWAITING_REVIEW, v.status());
-        assertEquals(85.0, v.reviewScore());
-        assertEquals("lht", v.reviewerName());
-        assertNull(v.F());
-    }
-
-    @Test
-    @DisplayName("审核通过：AWAITING_REVIEW → PENDING，记录审核人")
-    void approvePublishes() {
-        project(21L, owner, ProjectStatus.AWAITING_REVIEW);
-        ProjectView v = projectService.approve(21L, 3L);
-        assertEquals(ProjectStatus.PENDING, v.status());
-        assertEquals("lht", v.reviewerName());
-    }
-
-    @Test
-    @DisplayName("审核驳回：AWAITING_REVIEW → REJECTED，原因落库")
-    void rejectWithReason() {
-        project(22L, owner, ProjectStatus.AWAITING_REVIEW);
-        ProjectView v = projectService.reject(22L, "代码未提交完整", 3L);
-        assertEquals(ProjectStatus.REJECTED, v.status());
-        assertEquals("代码未提交完整", v.reviewNote());
-    }
-
-    @Test
-    @DisplayName("驳回原因不能为空")
-    void rejectRequiresReason() {
-        project(23L, owner, ProjectStatus.AWAITING_REVIEW);
-        assertEquals(400, assertThrows(BusinessException.class,
-                () -> projectService.reject(23L, "  ", 3L)).getCode());
-    }
-
-    @Test
-    @DisplayName("重新提交：仅归属人、仅 REJECTED，回到 AWAITING_REVIEW 并清空审核痕迹")
-    void resubmitRules() {
-        Project p = project(24L, owner, ProjectStatus.REJECTED);
-        p.setReviewNote("旧原因");
-        p.setReviewer(adminUser);
-        p.setReviewScore(88.0);
-        // 非归属人 403
-        assertEquals(403, assertThrows(BusinessException.class,
-                () -> projectService.resubmit(24L, 2L)).getCode());
-        ProjectView v = projectService.resubmit(24L, 1L);
-        assertEquals(ProjectStatus.AWAITING_REVIEW, v.status());
-        assertNull(v.reviewNote());
-        assertNull(v.reviewerName());
-        assertNull(v.reviewScore(), "重新提交视为新一轮审核，旧参考分应清空");
-        // 状态不对 409
-        p.setStatus(ProjectStatus.PENDING);
-        assertEquals(409, assertThrows(BusinessException.class,
-                () -> projectService.resubmit(24L, 1L)).getCode());
-    }
-
-    @Test
-    @DisplayName("v1.27 审核解耦：SCORING 学生项目仍可打参考分，且不改变评分状态")
-    void auditScoreAllowedOnScoring() {
-        Project p = project(26L, owner, ProjectStatus.SCORING);
-        ProjectView v = projectService.auditScore(26L, reviewRequest(85), 3L);
-        assertEquals(ProjectStatus.SCORING, v.status(), "审核打分不应改变评分状态");
-        assertEquals(85.0, v.reviewScore());
-    }
-
-    @Test
-    @DisplayName("审核接口状态前置：非待审核项目不可操作")
-    void auditRequiresAwaitingStatus() {
-        project(25L, owner, ProjectStatus.PENDING);
-        assertEquals(409, assertThrows(BusinessException.class,
-                () -> projectService.approve(25L, 3L)).getCode());
-        assertEquals(409, assertThrows(BusinessException.class,
-                () -> projectService.reject(25L, "理由", 3L)).getCode());
-        assertEquals(409, assertThrows(BusinessException.class,
-                () -> projectService.auditScore(25L, reviewRequest(80), 3L)).getCode());
-    }
-
     // ============ 列表可见性 ============
 
     @Test
-    @DisplayName("列表：学生只见已发布 + 自己提交的待审核/驳回；不见他人待审核")
-    void listVisibilityIncludesOwnPending() {
-        Project ownAwaiting = project(30L, owner, ProjectStatus.AWAITING_REVIEW);   // 本人待审核 → 可见
-        Project ownRejected = project(31L, owner, ProjectStatus.REJECTED);          // 本人驳回 → 可见
-        Project otherAwaiting = project(32L, other, ProjectStatus.AWAITING_REVIEW); // 他人待审核 → 不可见
-        Project otherPublished = project(33L, other, ProjectStatus.PENDING);       // 他人已发布 → 可见
+    @DisplayName("列表：学生只见已发布项目，教师见全部（含已导入）")
+    void listVisibility() {
+        Project ownScoring = project(30L, owner, ProjectStatus.SCORING);  // 学生提交即评分 → 已发布，可见
+        Project otherImported = project(32L, other, ProjectStatus.IMPORTED); // 教师导入未评测 → 学生不可见
+        Project otherPublished = project(33L, other, ProjectStatus.PENDING); // 已发布 → 可见
         when(projectRepository.findAll(any(Sort.class))).thenReturn(
-                List.of(ownAwaiting, ownRejected, otherAwaiting, otherPublished));
+                List.of(ownScoring, otherImported, otherPublished));
 
-        List<ProjectView> views = projectService.listAll(false, 1L);
-        assertEquals(3, views.size());
-        assertTrue(views.stream().anyMatch(v -> v.id().equals(30L)));
-        assertTrue(views.stream().anyMatch(v -> v.id().equals(31L)));
-        assertTrue(views.stream().anyMatch(v -> v.id().equals(33L)));
-        assertTrue(views.stream().noneMatch(v -> v.id().equals(32L)));
+        List<ProjectView> studentViews = projectService.listAll(false, 1L);
+        assertEquals(2, studentViews.size());
+        assertTrue(studentViews.stream().anyMatch(v -> v.id().equals(30L)));
+        assertTrue(studentViews.stream().anyMatch(v -> v.id().equals(33L)));
+        assertTrue(studentViews.stream().noneMatch(v -> v.id().equals(32L)));
+
+        assertEquals(3, projectService.listAll(true, 3L).size());
     }
 
     @Test
     @DisplayName("归属人标注：publisherId 与 publisherName 都在视图中")
     void ownerFieldsInView() {
-        Project p = project(40L, owner, ProjectStatus.AWAITING_REVIEW);
+        Project p = project(40L, owner, ProjectStatus.SCORING);
         ProjectView v = projectService.view(40L, false, 1L);
         assertEquals(1L, v.publisherId());
         assertEquals("stu1", v.publisherName());

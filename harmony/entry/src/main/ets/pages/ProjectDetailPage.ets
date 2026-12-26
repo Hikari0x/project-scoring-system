@@ -229,24 +229,27 @@ struct ProjectDetailPage {
   @Builder InfoMeta() {
     if (this.project !== null) {
       Column({ space: 8 }) {
-        Row({ space: 12 }) {
+        Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
           Text(`${this.project.n} 人评分`)
             .fontSize(13)
             .fontColor(COLOR.textLight)
+            .margin({ right: 12 })
           Text(`发布者：${this.project.publisherName ?? '—'}`)
             .fontSize(13)
             .fontColor(COLOR.textLight)
         }
         .width('100%')
 
-        Row({ space: 8 }) {
+        Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
           Text('项目最终成绩 F：')
             .fontSize(14)
             .fontColor(COLOR.textLight)
+            .margin({ right: 8 })
           Text(fmtScore(this.project.F))
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(COLOR.primary)
+            .margin({ right: 8 })
           Text(this.fHint())
             .fontSize(13)
             .fontColor(COLOR.textLight)

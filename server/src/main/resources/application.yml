@@ -35,8 +35,8 @@ app:
     # 正式使用可设 APP_SEED_DEMO=false 关闭；E2E 与集成测试已关闭。
     demo: ${APP_SEED_DEMO:true}
   scoring:
-    # v1.27：学生提交项目后自动开启评分，截止时间 = 提交时刻 + 该默认时长（小时）。
-    # 教师可后续通过项目接口修改；到期按已评价算 F，未评评委该项目 u=0。
+    # 学生提交项目后直接开启评分，截止时间 = 提交时刻 + 该默认时长（小时）；
+    # 教师可后续通过项目接口修改；到期按已评算 F，未评评委该项目 u=0。
     default-duration-hours: ${APP_SCORING_DEFAULT_DURATION_HOURS:168}
   run:
     # 运行环境配置（Docker 容器方案）：源码目录 / 内置示例项目目录 / 端口段 / 构建与探测超时 / 容器资源上限

@@ -54,10 +54,9 @@ public class ProjectService {
     }
 
     /**
-     * 项目列表（v1.22 可见性）：
-     * - 教师/管理员见全部（含 IMPORTED/IN_REVIEW/AWAITING_REVIEW/REJECTED）；
-     * - 学生见已发布项目（PENDING/SCORING/FINISHED）**+ 自己提交的项目**（AWAITING_REVIEW/REJECTED），
-     *   其他学生的待审核/驳回项目不可见；
+     * 项目列表：
+     * - 教师/管理员见全部（含 IMPORTED/IN_REVIEW）；
+     * - 学生见已发布项目（PENDING/SCORING/FINISHED）；
      * - F：FINISHED 公布；SCORING 时教师可见、学生仅在本人已提交评分后可见；
      * - reviewScore/reviewNote/runCommand 仅教师可见。
      */
@@ -65,7 +64,7 @@ public class ProjectService {
     public List<ProjectView> listAll(boolean admin, Long userId) {
         expireScoringIfNeeded();
         return projectRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
-                .filter(p -> admin || isPublished(p.getStatus()) || isOwnProject(p, userId))
+                .filter(p -> admin || isPublished(p.getStatus()))
                 .map(p -> toView(p, admin, userId))
                 .toList();
     }
@@ -151,78 +150,6 @@ public class ProjectService {
         project.setReviewNote(request.note() == null ? null : request.note().trim());
         project.setStatus(total >= 60 ? ProjectStatus.PENDING : ProjectStatus.IMPORTED);
         return toView(projectRepository.save(project), true);
-    }
-
-    // ============ v1.22 学生项目审核 ============
-
-    /**
-     * 对学生项目逐维度打分（参考分，不阻断发布、不计 F）。
-     * v1.27：审核与评分解耦，AWAITING_REVIEW（历史/可选质量标记）与 SCORING（提交即评分后的常态）均可打参考分。
-     */
-    @Transactional
-    public ProjectView auditScore(Long projectId, ReviewRequest request, Long reviewerId) {
-        Project p = requireProject(projectId);
-        if (p.getStatus() != ProjectStatus.AWAITING_REVIEW && p.getStatus() != ProjectStatus.SCORING) {
-            throw new BusinessException(409, "仅「待审核/评分中」学生项目可打审核参考分");
-        }
-        double total = computeWeightedTotal(p, request.items(), "审核打分");
-        p.setReviewScore(total);
-        p.setReviewNote(request.note() == null ? null : request.note().trim());
-        p.setReviewer(requireUser(reviewerId));
-        return toView(projectRepository.save(p), true);
-    }
-
-    /** 审核通过：AWAITING_REVIEW → PENDING，记录审核人。 */
-    @Transactional
-    public ProjectView approve(Long projectId, Long reviewerId) {
-        Project p = requireAwaitingReview(projectId);
-        p.setStatus(ProjectStatus.PENDING);
-        p.setReviewer(requireUser(reviewerId));
-        p.setReviewNote(null); // 驳回原因在重新提交/通过时清空
-        return toView(projectRepository.save(p), true);
-    }
-
-    /** 审核驳回：AWAITING_REVIEW → REJECTED，记录原因与审核人。 */
-    @Transactional
-    public ProjectView reject(Long projectId, String reason, Long reviewerId) {
-        if (reason == null || reason.isBlank()) {
-            throw new BusinessException(400, "驳回原因不能为空");
-        }
-        Project p = requireAwaitingReview(projectId);
-        p.setStatus(ProjectStatus.REJECTED);
-        p.setReviewNote(reason.trim().length() > 500 ? reason.trim().substring(0, 500) : reason.trim());
-        p.setReviewer(requireUser(reviewerId));
-        return toView(projectRepository.save(p), true);
-    }
-
-    /** 学生重新提交：REJECTED → AWAITING_REVIEW，仅归属人可操作。 */
-    @Transactional
-    public ProjectView resubmit(Long projectId, Long studentId) {
-        Project p = requireProject(projectId);
-        if (!isOwnProject(p, studentId)) {
-            throw new BusinessException(403, "只能重新提交自己的项目");
-        }
-        if (p.getStatus() != ProjectStatus.REJECTED) {
-            throw new BusinessException(409, "仅「已驳回」项目可重新提交");
-        }
-        p.setStatus(ProjectStatus.AWAITING_REVIEW);
-        p.setReviewNote(null);
-        p.setReviewer(null);
-        p.setReviewScore(null); // 新提交视为新一轮审核，清空上一轮参考分，避免误导教师
-        return toView(projectRepository.save(p), false, studentId);
-    }
-
-    private Project requireAwaitingReview(Long projectId) {
-        Project p = requireProject(projectId);
-        if (p.getStatus() != ProjectStatus.AWAITING_REVIEW) {
-            throw new BusinessException(409, "仅「待审核」项目可操作");
-        }
-        return p;
-    }
-
-    private com.example.scoring.domain.User requireUser(Long id) {
-        return userRepository.findById(id)
-                .orElseThrow(() -> new BusinessException(404, "用户不存在"));
     }
 
     /**
@@ -411,7 +338,6 @@ public class ProjectService {
                 p.getStatus(),
                 p.getPublisher().getName(),
                 p.getPublisher().getId(),
-                p.getReviewer() == null ? null : p.getReviewer().getName(),
                 p.getCreatedAt(),
                 p.getClosedAt(),
                 p.getScoringDeadline(),

@@ -136,23 +136,26 @@ struct MinePage {
       }
       .width('100%')
 
-      Row({ space: 12 }) {
+      Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
         Text(`我的总分：${row.myTotal !== undefined ? row.myTotal.toFixed(1) : '—'}`)
           .fontSize(13)
           .fontColor(COLOR.text)
+          .margin({ right: 12 })
         Text(`F：${row.F !== undefined ? row.F.toFixed(1) : '—'}`)
           .fontSize(13)
           .fontColor(COLOR.primary)
+          .margin({ right: 12 })
         Text(this.fHint(row))
           .fontSize(12)
           .fontColor(COLOR.textLight)
       }
       .width('100%')
 
-      Row({ space: 12 }) {
+      Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap }) {
         Text(`我的准确度 u：${this.uText(row)}`)
           .fontSize(13)
           .fontColor(COLOR.textLight)
+          .margin({ right: 12 })
         if (row.myTotal === undefined) {
           Text('（未评分，记 0 分）')
             .fontSize(12)

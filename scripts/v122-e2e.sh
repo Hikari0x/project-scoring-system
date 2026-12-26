@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# v1.27 端到端验证：学生提交 → 立即 SCORING → 全员评完冻结 / 缺评扣分 → 禁止自评 → 删除权限分级
-# 由 v1.22 脚本演进而来（v1.22 的待审核/审核通过/自评允许规则已被 v1.27 取代）。
+# 端到端验证：学生提交即评分（无审核）→ 全员评完冻结 / 缺评扣分 → 禁止自评 → 删除权限分级
+# 由 v1.22 脚本演进而来（审核功能已彻底删除，不设待审核/通过/驳回/重新提交）。
 # 真实后端 + 本地 git 仓库，禁止 mock（对齐项目红线）。
 # 用法：bash scripts/v122-e2e.sh [端口，默认 8181]
 # 前置：server/target/*.jar 已 package；本地有 git；JDK 21。
@@ -96,14 +96,14 @@ submit_project() { # submit_project <token> <title> → response
   api POST /api/student/projects/import "$1" "{\"repoUrl\":\"$REPO\",\"templateId\":$TPLID,\"title\":\"$2\"}"
 }
 
-# 1. 学生提交 → SCORING（v1.27：提交即评分）
+# 1. 学生提交 → 直接 SCORING（无审核环节）
 echo "--- 1. 学生提交即评分 ---"
 sub=$(submit_project "$STOKEN" "学生A的项目")
 check "$(code_of "$sub")" "200" "学生可提交项目"
 PID=$(id_of "$sub")
-check "$(status_of "$sub")" "SCORING" "v1.27：提交后状态为评分中"
+check "$(status_of "$sub")" "SCORING" "学生提交后立即进入评分中"
 DL=$(printf '%s' "${sub#*|}" | python3 -c "import sys,json;print(json.load(sys.stdin)['data'].get('scoringDeadline') or '')" 2>/dev/null || echo "")
-[ -n "$DL" ] && ok "v1.27：自动设置评分截止时间" || bad "v1.27：自动设置评分截止时间"
+[ -n "$DL" ] && ok "提交后自动设置评分截止时间" || bad "提交后自动设置评分截止时间"
 
 # 2. 可见性：已发布（SCORING）其他学生可见、归属学生可见
 echo "--- 2. 评分中可见性 ---"
@@ -114,16 +114,16 @@ owner_list=$(api GET /api/projects "$STOKEN")
 OWNER_SEES=$(printf '%s' "${owner_list#*|}" | python3 -c "import sys,json;print(any(p['id']==$PID for p in json.load(sys.stdin)['data']))" 2>/dev/null || echo "")
 check "$OWNER_SEES" "True" "归属学生本人可见"
 
-# 3. 审核解耦：教师仍可打参考分（不改状态），不再阻断评分
-echo "--- 3. 审核解耦（可选质量把关） ---"
-dims=$(dims_for "$sub" 80)
-sco=$(api POST "/api/projects/$PID/audit-score" "$TTOKEN" "{\"items\":$dims,\"note\":\"参考分\"}")
-check "$(code_of "$sco")" "200" "v1.27：教师仍可打审核参考分"
-after_audit=$(api GET "/api/projects" "$TTOKEN")
-check "$(project_field "$after_audit" "$PID" status)" "SCORING" "v1.27：审核打分不改变评分状态"
+# 3. 审核接口已彻底移除
+echo "--- 3. 审核功能已移除 ---"
+rm_approve=$(api POST "/api/projects/$PID/approve" "$TTOKEN")
+check "$(code_of "$rm_approve")" "404" "审核通过接口不存在"
+rm_audit=$(api POST "/api/projects/$PID/audit-score" "$TTOKEN" '{"items":[]}')
+check "$(code_of "$rm_audit")" "404" "审核参考分接口不存在"
 
 # 4. 禁止自评：归属学生给自己项目打分 403
 echo "--- 4. 禁止自评 ---"
+dims=$(dims_for "$sub" 80)
 self=$(api POST /api/scores "$STOKEN" "{\"projectId\":$PID,\"items\":$dims}")
 check "$(code_of "$self")" "403" "v1.27：归属学生不能给自己项目打分"
 

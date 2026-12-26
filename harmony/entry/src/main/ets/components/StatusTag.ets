@@ -11,10 +11,6 @@ export function statusMeta(status: string): TagMeta {
       return { label: '已导入', bg: '#E5E7EB', fg: '#4B5563' };
     case 'IN_REVIEW':
       return { label: '评测中', bg: '#EDE9FE', fg: '#6D28D9' };
-    case 'AWAITING_REVIEW':
-      return { label: '待审核', bg: '#DBEAFE', fg: '#1D4ED8' };
-    case 'REJECTED':
-      return { label: '已驳回', bg: '#FEE2E2', fg: '#B91C1C' };
     case 'PENDING':
       return { label: '待评分', bg: '#FEF3C7', fg: '#B45309' };
     case 'SCORING':
