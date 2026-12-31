@@ -2,7 +2,7 @@
 
 > 本目录是三端（Web / 后端 / 鸿蒙）统一的测试资产中心，借鉴课程实操手册的「四层脚手架 + 九项硬门禁」体系，适配本项目 v1.26 现状。
 > 目标：把测试从「收尾动作」变成贯穿需求→开发→验收的质量机制，让交付质量可量化、可追溯、可验收。
-> 状态说明：**v1.30 上线收口（门禁 7 接口契约接入 + 文档漂移清理），九项门禁 9 PASS / 0 FAIL / 0 SKIP**；v1.29 约束反金字塔落地（文档瘦身 + 鸿蒙端权限入口补齐），后端全量 116/116 全绿、一致性 54 项全绿；v1.27 评分规则变更（提交即评分 / 全员评完冻结 / 缺评扣分 / 禁止自评）；v1.26 教师账号管理权限收紧，覆盖率 72.8%（1217/1672）；v1.25 体验账号体系定稿（账号 lht / teacher01~03 / student01~03）；v1.24 已修复鸿蒙端 48 个 ArkTS 编译错误，`scripts/harmony-build.sh` 命令行出包 BUILD SUCCESSFUL（0 error）；v1.23 补截止后打分 / 管理员标识 / 重新提交参考分 3 项回归测试；v1.22 接入学生提交项目与归属人权限专项；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
+> 状态说明（v1.32 后端任务制改造）：单测已按任务制重写并通过 108/108；`ApiIntegrationTest`、`DataInitializerSeedTest` 与门禁脚本（api-check / v122-e2e / e2e-smoke / consistency）仍按 v1.31 旧接口编写，待同步重写后再对外声称门禁全绿。历史：**v1.30 上线收口（门禁 7 接口契约接入 + 文档漂移清理），九项门禁 9 PASS / 0 FAIL / 0 SKIP**；v1.29 约束反金字塔落地（文档瘦身 + 鸿蒙端权限入口补齐），后端全量 116/116 全绿、一致性 54 项全绿；v1.27 评分规则变更（提交即评分 / 全员评完冻结 / 缺评扣分 / 禁止自评）；v1.26 教师账号管理权限收紧，覆盖率 72.8%（1217/1672）；v1.25 体验账号体系定稿（账号 lht / teacher01~03 / student01~03）；v1.24 已修复鸿蒙端 48 个 ArkTS 编译错误，`scripts/harmony-build.sh` 命令行出包 BUILD SUCCESSFUL（0 error）；v1.23 补截止后打分 / 管理员标识 / 重新提交参考分 3 项回归测试；v1.22 接入学生提交项目与归属人权限专项；v1.20 接入 ohosTest（鸿蒙设备级）与三端一致性执行器；v1.19 接入 CI（cnb.cool `.cnb.yml`）与统一门禁脚本 `scripts/gate-check.sh`。
 > 一致性 **54 项**（v1.29 新增 8 项权限入口守卫），`scripts/v122-e2e.sh` 真实链路 **13 项全绿**；接口契约自动化（门禁 7）v1.30 接入：`server/scripts/api-check.sh` 独立实例 91/91。门禁 7/9 依赖 Docker，未启动时会明确 FAIL。
 
 ## 1. 目录结构
@@ -54,13 +54,13 @@ ProjectScore_test/
 
 | # | 检查项 | 标准 | 当前状态（2026-12-25 本地实测） |
 |---|---|---|---|
-| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ✅ PASS（v1.30 实测 116 全绿；覆盖率 73.5% = 1261/1716） |
+| 1 | 后端测试通过率 | 100% 通过 + 行覆盖率 ≥70% | ⚠️ 部分：v1.32 单测 108/108 全绿；覆盖率待重跑（集成测试重写后） |
 | 2 | 前端测试通过率 | 100% 通过（test:score，当前 19 用例）+ build 通过 | ✅ PASS |
 | 3 | 鸿蒙端 P0 用例 | ohosTest 断言与鸿蒙口径一致 + 编译出包通过 | ✅ PASS（分层：`scripts/harmony-build.sh` 真编译 BUILD SUCCESSFUL / 0 error，v1.24 修复 48 个 ArkTS 错误；静态一致性 54 项；**设备级 hypium 与签名安装需在 DevEco/模拟器跑**，见 §7） |
 | 4 | 三端一致性用例 | F / u / 状态三处一致，差异数 = 0 | ✅ PASS（`consistency-check.mjs` 54 项全绿，含 v1.27 缺评 u=0 三端同源 + v1.29 权限入口守卫 8 项；CI 可跑） |
 | 5 | 核心红线 P0 用例 | §5 红线映射表全部通过（u 下限、权限 403、归属人删除权限） | ✅ PASS（14 项 `OwnershipPermissionTest` + 13 项真实 E2E 链路佐证） |
 | 6 | 严重缺陷（Critical） | 0 个 | ✅ PASS |
-| 7 | 接口契约符合率 | 100%（字段名 / 类型 / 错误码，对齐 `docs/server/02-API文档.md`） | ✅ PASS（`server/scripts/api-check.sh` 独立实例 91/91，v1.30 接入 gate-check） |
+| 7 | 接口契约符合率 | 100%（字段名 / 类型 / 错误码，对齐 `docs/server/02-API文档.md`） | ⚠️ 待更新：脚本仍按 v1.31 旧接口（已从 v1.32 API 文档删除）编写 |
 | 8 | 线上日志 console error | 0（真实 Chrome 遍历 6 页） | ✅ PASS（puppeteer-core，console error=0 + pageerror=0） |
 | 9 | 破坏性改动 E2E 冒烟 | `e2e-run.sh` + `scripts/v122-e2e.sh` 全绿 | ✅ PASS（v1.30 实测 62 项 E2E + 19 项 v1.27 评分/权限专项全绿；CI 已配 `services: - docker`） |
 
@@ -85,11 +85,11 @@ ProjectScore_test/
 | 空评分边界 | TC-EX-ALG-001 | 0 人评分 F = 0，不出现 NaN |
 | 已结束项目禁止评分 | TC-EX-PRJ-001 | 提交被拒，入口关闭 |
 | 重复提交为更新 | TC-EX-SCR-001 | 更新原评分，不产生重复记录 |
-| **提交即开启评分（v1.27）** | TC-F-SCR-003 · `ProjectImportServiceFlowTest.submitStudentProject_autoStartScoring` | 学生 clone 成功 → SCORING 且自动设截止时间 |
-| **禁止自评（v1.27）** | TC-SEC-SCR-001 · `V127ScoringRuleTest.selfScoringRejected` | 归属人给自己项目打分 403，不落库 |
-| **全员评完即冻结（v1.27）** | TC-F-SCR-004 · `V127ScoringRuleTest.finishWhenAllJudged` | 最后一名应评评委提交 → 立即 FINISHED |
-| **缺评扣分（v1.27）** | TC-ALG-ALG-002 · `V127ScoringRuleTest.unscoredAccuracyPenalty`、`ApiIntegrationTest.scoringFlowFAndRanking` | 到期未评分评委 u=0 计入累计 |
-| **教师不阻断冻结（v1.27）** | TC-SEC-SCR-002 · `V127ScoringRuleTest.teacherScoreNotBlockFreeze` | 教师评分计入 F 但不参与全员判定 |
+| **提交截止后统一开评（v1.32）** | TC-F-SCR-003 · `TaskLifecycleTest.advanceThroughLifecycle` · `ProjectImportServiceFlowTest` | 提交在窗口内 → SUBMITTED；到 scoringStart → 任务与全部提交物 SCORING |
+| **禁止自评（v1.27 保留）** | TC-SEC-SCR-001 · `ScoringRulesTest` | 归属人给提交物打分 403，不落库 |
+| **评分冻结仅由评分截止/教师关闭触发（v1.32）** | TC-F-SCR-004 · `ScoringRulesTest` · `TaskLifecycleTest.closeScoring` | 学生评分不提前冻结；到 scoringDeadline 或教师 close-scoring → FINISHED |
+| **缺评扣分（v1.27 保留）** | TC-ALG-ALG-002 · `ScoringRulesTest` | 冻结时未评分应评评委 u=0 计入累计 |
+| **教师评分不参与缺评判定（v1.27 保留）** | TC-SEC-SCR-002 · `ScoringRulesTest` | 教师评分计入 F，未评不扣分 |
 | 评分输入范围 | TC-EX-SCR-002 | 0~100 整数，越界内联拦截 |
 | 响应式 ≤1024px | TC-ADPT-LAY-001 | 侧栏转抽屉，无横向溢出 |
 | 无 console error | TC-F-DATA-001 | 全程 0 条 error 日志 |

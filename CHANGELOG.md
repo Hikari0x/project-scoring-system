@@ -1,6 +1,25 @@
 # 变更记录（CHANGELOG）
 
-版本约定：**一天一个版本，取当天最高版号**；同一天的多轮迭代并入该版本条目，在开头列出迭代链，保留可追溯性。本文件按时间倒序排列。事实锚点以最新条目（v1.31）为准，与 `docs/08-开发指南.md` 一致。
+版本约定：**一天一个版本，取当天最高版号**；同一天的多轮迭代并入该版本条目，在开头列出迭代链，保留可追溯性。本文件按时间倒序排列。事实锚点以最新条目（v1.32）为准，与 `docs/08-开发指南.md` 一致。
+
+## v1.32 · 任务制改造：教师发布任务 → 学生按任务提交 → 提交截止后统一开评（2026-12-31）
+
+> 迭代链：① 业务模型批判与方案设计 → ② 后端任务制落地（本次）→ ③ 文档同步（本次）；前端与鸿蒙端页面改造待后续版本。
+> 口径：**① 提交截止后统一开评；② 任务内全员互评（排除本人）；③ 内置图书系统转成内置任务**。
+
+| 项 | 内容 |
+|---|---|
+| 新增领域模型 | `Task`（status：`DRAFT/PUBLISHED/SUBMIT_CLOSED/SCORING/FINISHED`）、`TaskDeadlineHistory`（改期审计）、`TaskStatus`、`TaskRepository`、`TaskDeadlineHistoryRepository`；`Project` 降级为提交物：新增 `task`/`submittedAt`/`late`，删除 `reviewScore`/`reviewNote`/`scoringDeadline`；`ProjectStatus` 收敛为 `SUBMITTED/SCORING/FINISHED`（由任务派生） |
+| 新增接口 | 教师：`POST/GET /api/teacher/tasks`、`PATCH /api/teacher/tasks/{id}`、`POST .../publish`、`POST .../close-scoring`、`POST .../reopen`、`GET .../submissions`；通用：`GET /api/tasks`、`GET /api/tasks/{id}`；学生：`POST /api/student/tasks/{taskId}/submissions`。新增 DTO：`CreateTaskRequest`/`UpdateTaskRequest`/`ReopenTaskRequest`/`SubmitProjectRequest`/`TaskView`/`DeadlineChangeView` |
+| 删除接口与 DTO | 删除 `POST /api/teacher/projects/import`、`POST /api/student/projects/import`、`PATCH /api/teacher/projects/{id}`、`POST /api/teacher/projects/{id}/review`、`POST /api/projects/{id}/open`、`POST /api/projects/{id}/close` 及 `CreateProjectRequest`/`ImportProjectRequest`/`UpdateProjectRequest`/`ReviewRequest`/`OpenScoringRequest` |
+| 任务生命周期 | `TaskService`：创建（校验教师角色、模板存在、时间顺序与未来时间、`maxSubmissions` 1~10）、发布、关闭评分、重开评分、定时推进（`@Scheduled` 每 30s）+ 各读写入口 `advanceIfNeeded` 兜底（幂等）；`derivedStatus` 派生提交物状态并同步 |
+| 改期规则与审计 | 草稿/无提交自由；已有提交只能延长不能提前；评分中只能延长 `scoringDeadline`；已结束不可改期（409 须重开）；每次时间变更写 `task_deadline_history`（字段/旧值/新值/原因/操作人/时间）；先判改期约束再判时间顺序 |
+| 评分规则 | 冻结只由到达 `scoringDeadline` 或教师 `close-scoring` 触发，删除 `finishIfAllJudged`/`allEligibleJudgesScored`；禁止自评保留；缺评 u=0 保留；教师评分计入 F 不参与缺评判定 |
+| 提交与删除 | 提交窗口：`DRAFT` 409；`now < submitDeadline` 正常；否则 `allowLate` 且任务 `SUBMIT_CLOSED/SCORING` 且未到 `scoringDeadline` 可迟交（`late=true`）；超 `maxSubmissions` 409；clone 失败回滚不占额度；删除：内置 403、任务发布教师/管理员可删任意、学生本人仅评分开始前可删（评分中/已结束 409） |
+| 种子与迁移 | 内置图书系统改为**内置任务**「内置体验任务（图书管理系统）」（`SCORING`，评分截止 10 年后）+ 内置提交物；旧库 `IMPORTED/IN_REVIEW/PENDING` 启动时迁移为 `SUBMITTED`；`application.yml` 删除 `app.scoring.default-duration-hours`，新增 `app.task.sweep-interval-ms` |
+| 测试 | 重写 `TaskLifecycleTest`（13 用例：创建校验/发布/推进/关闭重开/改期约束与审计/学生可见性）、`ScoringRulesTest`、`OwnershipPermissionTest`、`ProjectImportServiceFlowTest`、`ProjectServiceEdgeTest`；删除 `ApiIntegrationTest` 与 `DataInitializerSeedTest`（待按新模型重写）；`mvn test` **108/108 全绿** |
+| 文档 | `docs/01-需求文档.md`、`docs/server/01-开发文档.md`、`docs/server/02-API文档.md`、`docs/server/03-数据库设计.md`、`docs/server/06-高并发演进方案.md`、`docs/08-开发指南.md`、`docs/07-测试体系对标与优化决策.md`、`README.md` 同步 v1.32；`docs/web/01-前端开发文档.md` 与 `docs/harmony/01-移动端开发文档.md` 标注页面待按任务接口改造 |
+| 未完成 | Web 端与鸿蒙端页面仍调用旧接口；门禁脚本（`server/scripts/api-check.sh`、`scripts/v122-e2e.sh`、`server/scripts/e2e-smoke.sh`、`scripts/consistency-check.mjs`）仍引用旧接口/旧枚举；`ApiIntegrationTest`/`DataInitializerSeedTest` 待重写 |
 
 ## v1.31 · 删除学生提交审核功能，提交即评分（2026-12-26）
 
