@@ -3,6 +3,8 @@ package com.example.scoring.service;
 import com.example.scoring.common.BusinessException;
 import com.example.scoring.domain.Project;
 import com.example.scoring.domain.Score;
+import com.example.scoring.domain.Task;
+import com.example.scoring.domain.TaskStatus;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreItemRepository;
@@ -37,6 +39,7 @@ public class ProjectCleanupService {
     private final ScoreItemRepository scoreItemRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
     private final DockerContainerRunner containerRunner;
+    private final TaskService taskService;
 
     @Value("${app.run.data-dir:./data/projects}")
     private String dataDir;
@@ -45,12 +48,14 @@ public class ProjectCleanupService {
                                  ScoreRepository scoreRepository,
                                  ScoreItemRepository scoreItemRepository,
                                  ProjectTemplateItemRepository projectTemplateItemRepository,
-                                 DockerContainerRunner containerRunner) {
+                                 DockerContainerRunner containerRunner,
+                                 TaskService taskService) {
         this.projectRepository = projectRepository;
         this.scoreRepository = scoreRepository;
         this.scoreItemRepository = scoreItemRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
         this.containerRunner = containerRunner;
+        this.taskService = taskService;
     }
 
     /** 删除项目及其全部关联资源（容器/镜像/本地源码/评分数据）。内置项目返回 403。 */
@@ -60,7 +65,12 @@ public class ProjectCleanupService {
     }
 
     /**
-     * 带归属校验的删除（v1.22）：仅归属人本人或管理员可删；内置项目任何人都不可删。
+     * 带归属校验的删除（v1.32 任务制）：
+     * - 内置项目任何人都不可删；
+     * - 管理员、任务发布教师可删任意提交物；
+     * - 提交者本人仅可在任务尚未进入评分阶段（PUBLISHED / SUBMIT_CLOSED）时删除；
+     * - 评分开始后提交被锁定，提交者删除返回 409；
+     * - 其余用户 403。
      *
      * @param currentUserId 当前登录用户 id
      * @param admin         是否管理员
@@ -72,10 +82,22 @@ public class ProjectCleanupService {
         if (p.isBuiltin()) {
             throw new BusinessException(403, "内置演示项目不可删除");
         }
+        Task task = p.getTask();
+        if (task != null) {
+            taskService.advanceIfNeeded(task);
+        }
         boolean owner = p.getPublisher() != null
                 && currentUserId != null && currentUserId.equals(p.getPublisher().getId());
-        if (!admin && !owner) {
-            throw new BusinessException(403, "只能删除自己上传的项目");
+        boolean taskPublisher = task != null && task.getPublisher() != null
+                && currentUserId != null && currentUserId.equals(task.getPublisher().getId());
+        if (!admin && !taskPublisher) {
+            if (!owner) {
+                throw new BusinessException(403, "只能删除自己的提交物");
+            }
+            if (task != null && (task.getStatus() == TaskStatus.SCORING
+                    || task.getStatus() == TaskStatus.FINISHED)) {
+                throw new BusinessException(409, "评分已开始，不能删除提交物");
+            }
         }
 
         // 1. 容器：运行日志留档后删除（Docker 不可用时静默跳过）

@@ -6,15 +6,15 @@ import com.example.scoring.domain.Project;
 import com.example.scoring.domain.ProjectStatus;
 import com.example.scoring.domain.ProjectTemplateItem;
 import com.example.scoring.domain.Score;
+import com.example.scoring.domain.Task;
+import com.example.scoring.domain.UserRole;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreRepository;
 import com.example.scoring.domain.repository.UserRepository;
 import com.example.scoring.dto.ProjectView;
-import com.example.scoring.dto.ReviewRequest;
 import com.example.scoring.dto.ScoreItemRequest;
 import com.example.scoring.dto.TemplateItemView;
-import com.example.scoring.dto.UpdateProjectRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,14 +23,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 项目服务：列表（角色感知 + F 保密）/ 内部评测发布 / 开启评分 / 关闭评分。
+ * 提交物服务（原项目服务）：列表（角色感知 + F 保密）/ 查看 / README / 维度加权校验。
+ * 提交物的状态与时间窗由所属任务（Task）决定：所有入口先推进任务到期，再按提交物状态判断。
+ * 评分冻结与截止时间均由 TaskService 统一处理（项目级「开启/关闭评分」接口已删除）。
  */
 @Service
 public class ProjectService {
@@ -40,159 +41,93 @@ public class ProjectService {
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
     private final SandboxWorkspaceManager workspaceManager;
     private final UserRepository userRepository;
+    private final TaskService taskService;
 
     public ProjectService(ProjectRepository projectRepository,
                           ScoreRepository scoreRepository,
                           ProjectTemplateItemRepository projectTemplateItemRepository,
                           SandboxWorkspaceManager workspaceManager,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          TaskService taskService) {
         this.projectRepository = projectRepository;
         this.scoreRepository = scoreRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
         this.workspaceManager = workspaceManager;
         this.userRepository = userRepository;
+        this.taskService = taskService;
     }
 
     /**
-     * 项目列表：
-     * - 教师/管理员见全部（含 IMPORTED/IN_REVIEW）；
-     * - 学生见已发布项目（PENDING/SCORING/FINISHED）；
+     * 提交物列表：
+     * - 教师/管理员见全部（含待评分提交与历史遗留提交）；
+     * - 学生仅见已进入评分/已结束的提交（SCORING/FINISHED）与自己提交的；
      * - F：FINISHED 公布；SCORING 时教师可见、学生仅在本人已提交评分后可见；
-     * - reviewScore/reviewNote/runCommand 仅教师可见。
+     * - runCommand 仅教师可见。
      */
     @Transactional
     public List<ProjectView> listAll(boolean admin, Long userId) {
-        expireScoringIfNeeded();
+        taskService.advanceAll();
         return projectRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
-                .filter(p -> admin || isPublished(p.getStatus()))
+                .filter(p -> admin || isPublished(p.getStatus()) || isOwnProject(p, userId))
                 .map(p -> toView(p, admin, userId))
                 .toList();
     }
 
-    /** 是否为当前用户的归属项目（v1.22）。 */
+    /** 教师查看某任务下的全部提交物（含提交阶段尚未评分）。 */
+    @Transactional
+    public List<ProjectView> listByTask(Long taskId, Long userId, boolean admin) {
+        Task task = taskService.requireTask(taskId);
+        taskService.assertCanManage(task, userId, admin);
+        taskService.advanceIfNeeded(task);
+        return projectRepository.findByTaskIdOrderByIdAsc(taskId).stream()
+                .map(p -> toView(p, true, userId))
+                .toList();
+    }
+
+    /** 是否为当前用户的提交物（v1.22）。 */
     private boolean isOwnProject(Project p, Long userId) {
         return userId != null && p.getPublisher() != null
                 && userId.equals(p.getPublisher().getId());
     }
 
-    /** 懒到期：评分中且已过截止时间的项目自动结束评分（F 冻结公布）。 */
+    /**
+     * 单提交物到期兜底：先推进所属任务（可能进入评分/冻结），再把提交物状态同步为任务派生状态。
+     * 评分提交、查看、README、删除入口都必须先调用，防止截止时间后被绕过。
+     */
     @Transactional
-    public void expireScoringIfNeeded() {
-        LocalDateTime now = LocalDateTime.now();
-        for (Project p : projectRepository.findByStatus(ProjectStatus.SCORING)) {
-            if (p.getScoringDeadline() != null && !p.getScoringDeadline().isAfter(now)) {
-                finishScoring(p, now);
-            }
-        }
-    }
-
-    /** 单项目懒到期（查看/操作/评分入口调用）。评分提交必须先调用，防止截止时间后绕过状态检查。 */
     public void expireIfNeeded(Project p) {
-        if (p.getStatus() == ProjectStatus.SCORING
-                && p.getScoringDeadline() != null
-                && !p.getScoringDeadline().isAfter(LocalDateTime.now())) {
-            finishScoring(p, LocalDateTime.now());
+        Task t = p.getTask();
+        if (t == null) {
+            return;
         }
-    }
-
-    private void finishScoring(Project p, LocalDateTime now) {
-        p.setStatus(ProjectStatus.FINISHED);
-        p.setClosedAt(now);
-        projectRepository.save(p);
+        taskService.advanceIfNeeded(t);
+        ProjectStatus derived = TaskService.derivedStatus(t);
+        if (derived != null && p.getStatus() != derived) {
+            p.setStatus(derived);
+            p.setClosedAt(t.getClosedAt());
+            projectRepository.save(p);
+        }
     }
 
     /**
-     * v1.27：全体应评评委是否都已评分。
-     * 应评评委 = 全部 STUDENT（一个班即全体学生评委），排除项目归属人（禁止自评）。
-     * 教师可评分计入 F，但不参与「全员评完」判定，也不因未评分被扣分。
+     * 应评评委 id 列表：全体 STUDENT，排除提交物归属人（禁止自评）。
+     * 教师可评分计入 F，但不参与「应评评委」口径（不因未评被扣分）。
      */
-    public boolean allEligibleJudgesScored(Project p) {
-        List<Long> scoredUserIds = scoreRepository.findByProjectId(p.getId()).stream()
-                .map(s -> s.getUser().getId())
-                .toList();
-        List<Long> eligible = eligibleJudgeIds(p);
-        if (eligible.isEmpty()) {
-            return false; // 无应评评委时不自动冻结（避免空集误判为全员评完）
-        }
-        return eligible.stream().allMatch(scoredUserIds::contains);
-    }
-
-    /** v1.27：应评评委 id 列表（全体 STUDENT，排除归属人本人）。 */
     public List<Long> eligibleJudgeIds(Project p) {
         Long publisherId = p.getPublisher() == null ? null : p.getPublisher().getId();
-        return userRepository.findByRole(com.example.scoring.domain.UserRole.STUDENT).stream()
+        return userRepository.findByRole(UserRole.STUDENT).stream()
                 .map(u -> u.getId())
                 .filter(id -> !id.equals(publisherId))
                 .toList();
     }
 
-    /**
-     * v1.27：本次评分提交后，若全体应评评委均已评分则立即冻结为 FINISHED。
-     * 在 ScoreService.submitScore 保存评分后调用。
-     */
-    public void finishIfAllJudged(Project p) {
-        if (p.getStatus() == ProjectStatus.SCORING && allEligibleJudgesScored(p)) {
-            finishScoring(p, LocalDateTime.now());
-        }
-    }
-
-    /** 教师内部评测：按项目维度快照打分，≥60 发布到测试列表，<60 驳回（可重评）。 */
-    @Transactional
-    public ProjectView review(Long projectId, ReviewRequest request) {
-        Project project = requireProject(projectId);
-        if (project.getStatus() != ProjectStatus.IMPORTED
-                && project.getStatus() != ProjectStatus.IN_REVIEW) {
-            throw new BusinessException(409, "仅「已导入/评测中」项目可提交内部评测");
-        }
-        double total = computeWeightedTotal(project, request.items(), "评测");
-
-        project.setReviewScore(total);
-        project.setReviewNote(request.note() == null ? null : request.note().trim());
-        project.setStatus(total >= 60 ? ProjectStatus.PENDING : ProjectStatus.IMPORTED);
-        return toView(projectRepository.save(project), true);
-    }
-
-    /**
-     * 开启评分：PENDING 或已结束（FINISHED）→ SCORING。
-     * deadline 二选一：非空 = 限时（须未来时间，到期自动结束）；null = 不限时（手动关闭才结束）。
-     * 已结束项目可重新开启（F 重新保密，截止后再次冻结并重算准确度）。
-     */
-    @Transactional
-    public ProjectView openScoring(Long projectId, LocalDateTime deadline) {
-        Project project = requireProject(projectId);
-        expireIfNeeded(project);
-        if (project.getStatus() != ProjectStatus.PENDING
-                && project.getStatus() != ProjectStatus.FINISHED) {
-            throw new BusinessException(409, "仅「待评分/已结束」项目可开启评分");
-        }
-        if (deadline != null && !deadline.isAfter(LocalDateTime.now())) {
-            throw new BusinessException(400, "评分截止时间必须晚于当前时间");
-        }
-        project.setStatus(ProjectStatus.SCORING);
-        project.setScoringDeadline(deadline); // null = 不限时
-        project.setClosedAt(null); // 重新开启时清空上次关闭时间
-        return toView(projectRepository.save(project), true);
-    }
-
-    /** 关闭评分：SCORING → FINISHED，冻结 F，closedAt 落库 */
-    @Transactional
-    public ProjectView closeScoring(Long projectId) {
-        Project project = requireProject(projectId);
-        expireIfNeeded(project);
-        if (project.getStatus() != ProjectStatus.SCORING) {
-            throw new BusinessException(409, "仅「评分中」项目可关闭评分");
-        }
-        finishScoring(project, LocalDateTime.now());
-        return toView(projectRepository.save(project), true);
-    }
-
-    // 不能标 readOnly：expireIfNeeded 会把到期项目落库为 FINISHED（只读事务下 save 静默丢失）
+    // 不能标 readOnly：expireIfNeeded 会把到期任务与提交物状态落库
     @Transactional
     public ProjectView view(Long projectId, boolean admin, Long userId) {
         Project p = requireProject(projectId);
         expireIfNeeded(p);
         if (!admin && !isPublished(p.getStatus()) && !isOwnProject(p, userId)) {
-            throw new BusinessException(403, "项目未发布，不可访问");
+            throw new BusinessException(403, "提交物尚未进入评分阶段，不可访问");
         }
         return toView(p, admin, userId);
     }
@@ -203,48 +138,15 @@ public class ProjectService {
     }
 
     /**
-     * 教师编辑项目资料（标题/描述/演示链接）：演示链接是不可运行项目（移动端/桌面/游戏）
-     * 的核心评分证据，导入后常需补填。字段级更新：请求里出现（含空串）即更新，null 表示不改。
-     */
-    @Transactional
-    public ProjectView updateMeta(Long projectId, UpdateProjectRequest request) {
-        Project p = requireProject(projectId);
-        if (request.title() != null) {
-            if (request.title().isBlank() || request.title().trim().length() > 128) {
-                throw new BusinessException(400, "标题不能为空且不超过 128 字");
-            }
-            p.setTitle(request.title().trim());
-        }
-        if (request.description() != null) {
-            if (request.description().length() > 2000) {
-                throw new BusinessException(400, "描述不超过 2000 字");
-            }
-            p.setDescription(request.description().trim());
-        }
-        if (request.demoUrl() != null) {
-            String url = request.demoUrl().trim();
-            if (!url.isEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
-                throw new BusinessException(400, "演示链接须以 http:// 或 https:// 开头");
-            }
-            if (url.length() > 500) {
-                throw new BusinessException(400, "演示链接不超过 500 字");
-            }
-            p.setDemoUrl(url.isEmpty() ? null : url);
-        }
-        return toView(projectRepository.save(p), true);
-    }
-
-    /**
-     * 读项目 README 全文（Markdown 原文，前端渲染）：
-     * 所有类型项目（含不可运行）的核心评分材料；学生仅已发布项目可读。
-     * 未找到/超限（256KB）抛 404 由前端隐藏"项目说明"区。
+     * 读提交物 README 全文（Markdown 原文，前端渲染）：所有类型提交物的核心评分材料。
+     * 学生仅已进入评分阶段的提交物或自己提交的可读。
      */
     @Transactional
     public String readme(Long projectId, boolean admin, Long userId) {
         Project p = requireProject(projectId);
         expireIfNeeded(p);
         if (!admin && !isPublished(p.getStatus()) && !isOwnProject(p, userId)) {
-            throw new BusinessException(403, "项目未发布，不可访问");
+            throw new BusinessException(403, "提交物尚未进入评分阶段，不可访问");
         }
         Path workspace = workspaceManager.workspaceOf(p);
         if (workspace == null) {
@@ -268,12 +170,10 @@ public class ProjectService {
     }
 
     private boolean isPublished(ProjectStatus status) {
-        return status == ProjectStatus.PENDING
-                || status == ProjectStatus.SCORING
-                || status == ProjectStatus.FINISHED;
+        return status == ProjectStatus.SCORING || status == ProjectStatus.FINISHED;
     }
 
-    /** 按项目维度快照校验提交并计算加权总分。 */
+    /** 按提交物维度快照校验提交并计算加权总分。 */
     double computeWeightedTotal(Project project, List<ScoreItemRequest> items, String action) {
         List<ProjectTemplateItem> dims = projectTemplateItemRepository.findByProjectId(project.getId());
         if (dims.isEmpty()) {
@@ -308,9 +208,9 @@ public class ProjectService {
     }
 
     /**
-     * 组装项目视图。
+     * 组装提交物视图。
      * F 可见性：FINISHED 公布；SCORING 时教师始终可见，学生仅本人已提交过该项目评分时可见
-     * （对应实操手册"提交后实时显示当前 F"，未提交者看不到，避免照抄他人打分）。
+     * （未提交者看不到，避免照抄他人打分）。
      */
     ProjectView toView(Project p, boolean admin, Long userId) {
         List<Score> scores = scoreRepository.findByProjectId(p.getId());
@@ -336,19 +236,20 @@ public class ProjectService {
                 p.getRepoUrl(),
                 p.getDemoUrl(),
                 p.getStatus(),
+                p.getTask() == null ? null : p.getTask().getId(),
+                p.getTask() == null ? null : p.getTask().getTitle(),
                 p.getPublisher().getName(),
                 p.getPublisher().getId(),
                 p.getCreatedAt(),
+                p.getSubmittedAt(),
+                p.isLate(),
                 p.getClosedAt(),
-                p.getScoringDeadline(),
                 n,
                 f,
                 p.getRunStatus(),
                 p.getRunPort(),
                 p.getTemplate() == null ? null : p.getTemplate().getId(),
                 templateItems,
-                admin ? p.getReviewScore() : null,
-                admin ? p.getReviewNote() : null,
                 admin ? p.getRunCommand() : null,
                 p.isBuiltin() || (p.getRunCommand() != null && !p.getRunCommand().isBlank()),
                 p.isBuiltin());

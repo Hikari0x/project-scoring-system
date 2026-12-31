@@ -307,8 +307,7 @@ public class RunEnvService {
     }
 
     private boolean isPublished(ProjectStatus status) {
-        return status == ProjectStatus.PENDING
-                || status == ProjectStatus.SCORING
+        return status == ProjectStatus.SCORING
                 || status == ProjectStatus.FINISHED;
     }
 

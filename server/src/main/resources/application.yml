@@ -31,13 +31,13 @@ app:
     secret: ${APP_JWT_SECRET:}
     expire-minutes: 1440
   seed:
-    # 演示数据（10 位演示用户 + 2 个演示项目 + 配套评分），对应实操手册的 Mock 数据要求。
+    # 演示数据（6 位演示用户 + 内置体验任务/提交物），对应实操手册的 Mock 数据要求。
     # 正式使用可设 APP_SEED_DEMO=false 关闭；E2E 与集成测试已关闭。
     demo: ${APP_SEED_DEMO:true}
-  scoring:
-    # 学生提交项目后直接开启评分，截止时间 = 提交时刻 + 该默认时长（小时）；
-    # 教师可后续通过项目接口修改；到期按已评算 F，未评评委该项目 u=0。
-    default-duration-hours: ${APP_SCORING_DEFAULT_DURATION_HOURS:168}
+  task:
+    # 任务生命周期调度间隔（毫秒）：到 submitDeadline → 截止提交，到 scoringStart → 开放评分，
+    # 到 scoringDeadline → 冻结 F（缺评 u=0）。所有读写入口另有即时兜底，不依赖调度精度。
+    sweep-interval-ms: ${APP_TASK_SWEEP_INTERVAL_MS:30000}
   run:
     # 运行环境配置（Docker 容器方案）：源码目录 / 内置示例项目目录 / 端口段 / 构建与探测超时 / 容器资源上限
     data-dir: ${RUN_DATA_DIR:./data/projects}

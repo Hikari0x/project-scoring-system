@@ -6,12 +6,15 @@ import com.example.scoring.domain.ProjectTemplateItem;
 import com.example.scoring.domain.RunStatus;
 import com.example.scoring.domain.ScoreTemplate;
 import com.example.scoring.domain.ScoreTemplateItem;
+import com.example.scoring.domain.Task;
+import com.example.scoring.domain.TaskStatus;
 import com.example.scoring.domain.User;
 import com.example.scoring.domain.UserRole;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreTemplateRepository;
+import com.example.scoring.domain.repository.TaskRepository;
 import com.example.scoring.domain.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,12 +33,11 @@ import java.util.Map;
  * 系统初始化数据（按需写入，互不依赖）：
  * 1. 初始教师 lht / 123456（users 为空时写入）；学生不预置，学生登录页自助注册。
  * 2. 预置 5 套评分模板（score_templates 为空时写入）：通用Web/小程序/桌面/算法/静态站。
- * 3. 内置测试项目：文字版交互式图书管理系统（内置源码位于 sandbox-apps/library-system，
- *    未导入同 repoUrl 项目时写入）：已通过内部评测（reviewScore 隐藏），可直接运行测试。
- * 4. 演示数据（app.seed.demo=true 时写入，E2E/单测关闭，v1.25）：
+ * 3. 内置体验任务 + 内置测试项目：文字版交互式图书管理系统（内置源码位于 sandbox-apps/library-system）
+ *    挂在任务「内置体验任务（图书管理系统）」下并直接处于评分中，可直接运行/打分。
+ * 4. 演示数据（app.seed.demo=true 时写入）：
  *    3 位体验教师 teacher01~teacher03（TEACHER）+ 3 位体验学生 student01~student03（STUDENT），
  *    密码均 123456；历史 demo01~demo10 不再新增（旧库保留）。
- *    v1.15 起不再播种演示项目——项目仅保留内置图书系统，其余由教师导入 Git 仓库评分。
  */
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -43,6 +45,7 @@ public class DataInitializer implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
 
     public static final String BUILTIN_LIBRARY_REPO_URL = "builtin://library-system";
+    public static final String BUILTIN_TASK_TITLE = "内置体验任务（图书管理系统）";
 
     /** 演示数据开关（默认开启；E2E 与集成测试通过 --app.seed.demo=false 关闭）。 */
     @Value("${app.seed.demo:true}")
@@ -50,6 +53,7 @@ public class DataInitializer implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
+    private final TaskRepository taskRepository;
     private final ScoreTemplateRepository templateRepository;
     private final ScoreTemplateItemRepository templateItemRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
@@ -58,6 +62,7 @@ public class DataInitializer implements CommandLineRunner {
 
     public DataInitializer(UserRepository userRepository,
                            ProjectRepository projectRepository,
+                           TaskRepository taskRepository,
                            ScoreTemplateRepository templateRepository,
                            ScoreTemplateItemRepository templateItemRepository,
                            ProjectTemplateItemRepository projectTemplateItemRepository,
@@ -65,6 +70,7 @@ public class DataInitializer implements CommandLineRunner {
                            JdbcTemplate jdbcTemplate) {
         this.userRepository = userRepository;
         this.projectRepository = projectRepository;
+        this.taskRepository = taskRepository;
         this.templateRepository = templateRepository;
         this.templateItemRepository = templateItemRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
@@ -76,6 +82,7 @@ public class DataInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         migrateLegacyRoles();
+        migrateLegacyProjectStatus();
         seedAdmin();
         seedTemplates();
         seedBuiltinLibraryProject();
@@ -181,17 +188,60 @@ public class DataInitializer implements CommandLineRunner {
         return m;
     }
 
+    /**
+     * 历史库状态收敛（v1.32 任务制）：旧状态 IMPORTED/IN_REVIEW/PENDING 统一迁移为 SUBMITTED。
+     * 必须在任何项目读取之前执行（JDBC 直改，避免 JPA 按旧枚举名反序列化失败）。
+     */
+    private void migrateLegacyProjectStatus() {
+        try {
+            int updated = jdbcTemplate.update(
+                    "update projects set status=? where status in ('IMPORTED','IN_REVIEW','PENDING')",
+                    "SUBMITTED");
+            if (updated > 0) {
+                log.info("历史项目状态迁移完成：{} 条 → SUBMITTED（仅教师可见）", updated);
+            }
+        } catch (Exception e) {
+            // 新建库表还不存在时忽略
+        }
+    }
+
+    /**
+     * 内置体验任务 + 内置图书管理系统提交物（v1.32）：
+     * 内置任务「内置体验任务（图书管理系统）」由初始教师发布并直接处于评分中（提交截止=评分开始=1 分钟前，
+     * 评分截止=+3650 天），内置提交物挂在任务下，用于体验学生互评与教师看结果。
+     * 旧库已存在内置提交物时补齐 task 关联与 SCORING 状态，不重复创建。
+     */
     private void seedBuiltinLibraryProject() {
-        if (projectRepository.findAll().stream()
-                .anyMatch(p -> BUILTIN_LIBRARY_REPO_URL.equals(p.getRepoUrl()))) {
-            return;
-        }
         User admin = userRepository.findByUsername("lht").orElse(null);
-        if (admin == null) {
+        ScoreTemplate template = templateRepository.findByName("通用Web").orElse(null);
+        if (admin == null || template == null) {
             return;
         }
-        ScoreTemplate template = templateRepository.findByName("通用Web").orElse(null);
-        if (template == null) {
+        Task builtinTask = ensureBuiltinTask(admin, template);
+        Project existing = projectRepository.findAll().stream()
+                .filter(p -> BUILTIN_LIBRARY_REPO_URL.equals(p.getRepoUrl()))
+                .findFirst().orElse(null);
+        if (existing != null) {
+            boolean changed = false;
+            if (existing.getTask() == null) {
+                existing.setTask(builtinTask);
+                changed = true;
+            }
+            if (existing.getTemplate() == null) {
+                existing.setTemplate(template);
+                changed = true;
+            }
+            if (existing.getStatus() != ProjectStatus.SCORING) {
+                existing.setStatus(ProjectStatus.SCORING);
+                changed = true;
+            }
+            if (existing.getSubmittedAt() == null) {
+                existing.setSubmittedAt(existing.getCreatedAt());
+                changed = true;
+            }
+            if (changed) {
+                projectRepository.save(existing);
+            }
             return;
         }
 
@@ -199,19 +249,21 @@ public class DataInitializer implements CommandLineRunner {
         p.setTitle("交互式图书管理系统（内置测试项目）");
         p.setDescription("文字版交互式图书管理系统：图书增删改查、分类检索、借阅/归还、预约、逾期提醒、读者管理、统计报表。"
                 + "内嵌一次性数据库，沙箱每次启动重置为初始账号（教师 admin/admin123、读者 reader/123456），"
-                + "用于内部测试与外部测试。（v1.0 内置示例项目，无需教师手动添加）");
+                + "用于内部测试与外部测试。（内置示例提交物，无需学生提交）");
         p.setRepoUrl(BUILTIN_LIBRARY_REPO_URL);
-        p.setStatus(ProjectStatus.PENDING);
+        p.setStatus(ProjectStatus.SCORING);
+        p.setTask(builtinTask);
         p.setPublisher(admin);
         p.setTemplate(template);
-        p.setReviewScore(92.0);
-        p.setReviewNote("内置示例项目，已通过内部评测（评测分仅教师可见，不计入最终成绩）");
         // 内置项目源码不落绝对路径：运行时由 RunEnvService 按工作目录定位 sandbox-apps/library-system
         p.setSourcePath(null);
         p.setRunCommand("java -jar target/library-system-1.0.0.jar --server.port={port}");
         p.setRunStatus(RunStatus.NOT_STARTED);
         p.setBuiltin(true);
-        p.setCreatedAt(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        p.setCreatedAt(now);
+        p.setSubmittedAt(now);
+        p.setLate(false);
         p = projectRepository.save(p);
 
         for (ScoreTemplateItem t : templateItemRepository.findByTemplateId(template.getId())) {
@@ -221,7 +273,34 @@ public class DataInitializer implements CommandLineRunner {
             item.setWeight(t.getWeight());
             projectTemplateItemRepository.save(item);
         }
-        log.info("初始化内置测试项目：交互式图书管理系统（源码按工作目录定位 sandbox-apps/library-system）");
+        log.info("初始化内置体验任务与内置提交物：交互式图书管理系统");
+    }
+
+    /** 确保内置体验任务存在（按标题幂等查找）；新建时直接处于评分中，时间自洽。 */
+    private Task ensureBuiltinTask(User admin, ScoreTemplate template) {
+        for (Task t : taskRepository.findAll()) {
+            if (BUILTIN_TASK_TITLE.equals(t.getTitle())) {
+                return t;
+            }
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Task t = new Task();
+        t.setTitle(BUILTIN_TASK_TITLE);
+        t.setDescription("内置体验任务：任务下已内置「交互式图书管理系统」提交物，用于体验学生互评与教师查看结果。"
+                + "可在教师端查看提交物与评分结果，或按“教师发布任务 → 学生按任务提交 → 其他同学互评”的完整流程使用。");
+        t.setPublisher(admin);
+        t.setTemplate(template);
+        t.setVisibleAt(now.minusMinutes(2));
+        t.setSubmitDeadline(now.minusMinutes(1));
+        t.setScoringStart(now.minusMinutes(1));
+        t.setScoringDeadline(now.plusDays(3650));
+        t.setAllowLate(false);
+        t.setMaxSubmissions(1);
+        t.setStatus(TaskStatus.SCORING);
+        t.setCreatedAt(now);
+        Task saved = taskRepository.save(t);
+        log.info("初始化内置体验任务：{}（id={}，评分中）", BUILTIN_TASK_TITLE, saved.getId());
+        return saved;
     }
 
     /**

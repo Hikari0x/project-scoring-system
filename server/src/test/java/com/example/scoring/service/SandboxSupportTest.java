@@ -140,7 +140,7 @@ class SandboxSupportTest {
         ProjectTemplateItemRepository itemRepository = mock(ProjectTemplateItemRepository.class);
         DockerContainerRunner runner = mock(DockerContainerRunner.class);
         ProjectCleanupService svc = new ProjectCleanupService(
-                projectRepository, scoreRepository, scoreItemRepository, itemRepository, runner);
+                projectRepository, scoreRepository, scoreItemRepository, itemRepository, runner, mock(TaskService.class));
         ReflectionTestUtils.setField(svc, "dataDir", tempDir.toString());
 
         Project p = new Project();
@@ -167,7 +167,7 @@ class SandboxSupportTest {
         ProjectRepository projectRepository = mock(ProjectRepository.class);
         ProjectCleanupService svc = new ProjectCleanupService(projectRepository,
                 mock(ScoreRepository.class), mock(ScoreItemRepository.class),
-                mock(ProjectTemplateItemRepository.class), mock(DockerContainerRunner.class));
+                mock(ProjectTemplateItemRepository.class), mock(DockerContainerRunner.class), mock(TaskService.class));
 
         assertEquals(404, assertThrows(BusinessException.class,
                 () -> svc.deleteProject(1L)).getCode());

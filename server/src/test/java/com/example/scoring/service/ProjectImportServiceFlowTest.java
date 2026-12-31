@@ -5,13 +5,16 @@ import com.example.scoring.domain.Project;
 import com.example.scoring.domain.ProjectStatus;
 import com.example.scoring.domain.ScoreTemplate;
 import com.example.scoring.domain.ScoreTemplateItem;
+import com.example.scoring.domain.Task;
+import com.example.scoring.domain.TaskStatus;
 import com.example.scoring.domain.User;
+import com.example.scoring.domain.UserRole;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreTemplateItemRepository;
-import com.example.scoring.domain.repository.ScoreTemplateRepository;
+import com.example.scoring.domain.repository.TaskRepository;
 import com.example.scoring.domain.repository.UserRepository;
-import com.example.scoring.dto.ImportProjectRequest;
+import com.example.scoring.dto.SubmitProjectRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,12 +24,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,9 +40,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 导入主流程单测：用本地 git 仓库 clone 真实文件系统，仓储全 Mockito 隔离。
- * 覆盖 importProject / cloneRepository / isRepoEmpty / createSnapshot / 失败回滚。
- * 不 mock 算法与 git——用真实 git 命令与真实文件，符合"禁止 mock 测试真实性"约束。
+ * 按任务提交主流程单测（v1.32）：真实本地 git 仓库 clone + 仓储 Mockito 隔离。
+ * 覆盖：正常提交（SUBMITTED）/ 迟交（allowLate）/ 截止拒绝 / 草稿拒绝 / 提交上限 / 克隆失败回滚。
  */
 class ProjectImportServiceFlowTest {
 
@@ -46,132 +50,169 @@ class ProjectImportServiceFlowTest {
 
     private ProjectRepository projectRepository;
     private UserRepository userRepository;
-    private ScoreTemplateRepository templateRepository;
+    private TaskRepository taskRepository;
     private ScoreTemplateItemRepository templateItemRepository;
     private ProjectTemplateItemRepository projectTemplateItemRepository;
     private ProjectImportService service;
     private AtomicLong idSeq;
 
+    private User student;
+    private ScoreTemplate template;
+    private Task task;
+
     @BeforeEach
     void setUp() {
         projectRepository = mock(ProjectRepository.class);
         userRepository = mock(UserRepository.class);
-        templateRepository = mock(ScoreTemplateRepository.class);
+        taskRepository = mock(TaskRepository.class);
+        TaskService taskService = mock(TaskService.class);
         templateItemRepository = mock(ScoreTemplateItemRepository.class);
         projectTemplateItemRepository = mock(ProjectTemplateItemRepository.class);
-        service = new ProjectImportService(projectRepository, userRepository, templateRepository,
-                templateItemRepository, projectTemplateItemRepository, new DockerfileGenerator());
+        service = new ProjectImportService(projectRepository, userRepository, taskRepository,
+                taskService, templateItemRepository, projectTemplateItemRepository, new DockerfileGenerator());
         ReflectionTestUtils.setField(service, "dataDir", tempDir.resolve("projects").toString());
-        ReflectionTestUtils.setField(service, "defaultDurationHours", 168L);
+
         idSeq = new AtomicLong(100);
-        // save 给 project 分配自增 id（模拟 JPA 生成），否则 workspace 路径无 id
         when(projectRepository.save(any(Project.class))).thenAnswer(inv -> {
             Project p = inv.getArgument(0);
-            if (p.getId() == null) p.setId(idSeq.incrementAndGet());
+            if (p.getId() == null) {
+                p.setId(idSeq.incrementAndGet());
+            }
             return p;
         });
-        when(userRepository.findById(1L)).thenReturn(Optional.of(new User()));
-        ScoreTemplate t = new ScoreTemplate();
-        t.setId(7L);
-        t.setName("测试模板");
-        when(templateRepository.findById(7L)).thenReturn(Optional.of(t));
+
+        student = new User();
+        student.setId(1L);
+        student.setUsername("student01");
+        student.setName("体验学生01");
+        student.setRole(UserRole.STUDENT);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(student));
+
+        template = new ScoreTemplate();
+        template.setId(7L);
+        template.setName("测试模板");
+
         when(templateItemRepository.findByTemplateId(7L)).thenReturn(List.of(
                 item(11L, "功能", 60), item(12L, "界面", 40)));
+
+        task = new Task();
+        task.setId(50L);
+        task.setTitle("期末项目任务");
+        task.setDescription("任务要求");
+        task.setTemplate(template);
+        when(taskRepository.findById(50L)).thenReturn(Optional.of(task));
+    }
+
+    private void setWindow(TaskStatus status, LocalDateTime submit, LocalDateTime start,
+                           LocalDateTime end, boolean allowLate, int maxSubmissions) {
+        task.setStatus(status);
+        task.setSubmitDeadline(submit);
+        task.setScoringStart(start);
+        task.setScoringDeadline(end);
+        task.setAllowLate(allowLate);
+        task.setMaxSubmissions(maxSubmissions);
     }
 
     @Test
-    @DisplayName("完整导入：本地 git 仓库 → 标题/简介/维度快照/runCommand=null/IMPORTED")
-    void importProject_fullFlow() throws Exception {
-        Path repo = makeGitRepo("demo-repo", "这是一个真实的本地测试仓库。");
-        ImportProjectRequest req = new ImportProjectRequest(repo.toString(), null, null, null, 7L, null);
+    @DisplayName("提交窗口内提交：clone 成功 → SUBMITTED，关联任务与模板维度快照，late=false")
+    void submitBeforeDeadline_createsSubmitted() throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.PUBLISHED, now.plusDays(2), now.plusDays(2), now.plusDays(3), false, 1);
+        Path repo = makeGitRepo("student-submit", "学生提交的真实本地仓库。");
 
-        Project p = service.importProject(req, 1L);
+        Project p = service.submitToTask(50L, new SubmitProjectRequest(repo.toString(), null, null, null), 1L);
 
-        assertEquals("demo-repo", p.getTitle()); // 仓库名解析
-        assertEquals("这是一个真实的本地测试仓库。", p.getDescription()); // README 首段
-        assertEquals(ProjectStatus.IMPORTED, p.getStatus());
-        assertEquals(repo.toString(), p.getRepoUrl());
-        assertNull(p.getRunCommand()); // v1.15：Git 导入不生成启动命令
+        assertEquals(ProjectStatus.SUBMITTED, p.getStatus(), "提交截止前提交 → 待评分（不自动开评）");
+        assertEquals(50L, p.getTask().getId());
+        assertEquals(1L, p.getPublisher().getId());
+        assertEquals("student-submit", p.getTitle());
+        assertEquals("学生提交的真实本地仓库。", p.getDescription());
+        assertNotNull(p.getSubmittedAt());
+        assertFalse(p.isLate());
         assertTrue(Files.isDirectory(tempDir.resolve("projects").resolve(String.valueOf(p.getId())).resolve("workspace")));
         verify(projectTemplateItemRepository).saveAll(any());
     }
 
     @Test
-    @DisplayName("学生提交：真实 git clone 后直接进入 SCORING 并自动设置评分截止时间")
-    void submitStudentProject_autoStartScoring() throws Exception {
-        User student = new User();
-        student.setId(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(student));
-        Path repo = makeGitRepo("student-submit", "学生提交的真实本地仓库。");
-        ImportProjectRequest req = new ImportProjectRequest(repo.toString(), null, null, null, 7L, null);
+    @DisplayName("迟交：提交截止后 allowLate=true 且未到评分截止 → 允许提交，late=true，评分中任务下直接 SCORING")
+    void lateSubmissionAllowedDuringScoring() throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.SCORING, now.minusHours(2), now.minusHours(1), now.plusDays(1), true, 2);
+        Path repo = makeGitRepo("late-submit", "迟交仓库。");
 
-        Project p = service.submitStudentProject(req, 1L);
+        Project p = service.submitToTask(50L, new SubmitProjectRequest(repo.toString(), "迟交标题", "迟交说明", null), 1L);
 
-        assertEquals(ProjectStatus.SCORING, p.getStatus(), "学生项目提交后应立即进入评分中");
-        assertTrue(p.getScoringDeadline() != null, "应自动设置评分截止时间");
-        assertTrue(p.getScoringDeadline().isAfter(java.time.LocalDateTime.now()), "截止时间应晚于当前时间");
-        assertEquals(1L, p.getPublisher().getId().longValue(), "归属人应为提交学生");
+        assertTrue(p.isLate());
+        assertEquals(ProjectStatus.SCORING, p.getStatus(), "评分中任务的迟交提交直接可被评分");
+        assertEquals("迟交标题", p.getTitle());
+        assertEquals("迟交说明", p.getDescription());
     }
 
     @Test
-    @DisplayName("权重覆盖：合法覆盖后快照按新权重，合计 100")
-    void importProject_withWeightOverride() throws Exception {
-        Path repo = makeGitRepo("weighted", "weighted repo desc");
-        ImportProjectRequest req = new ImportProjectRequest(
-                repo.toString(), "自定义标题", "自定义简介", null, 7L,
-                List.of(new ImportProjectRequest.WeightOverride(11L, 30),
-                        new ImportProjectRequest.WeightOverride(12L, 70)));
-
-        Project p = service.importProject(req, 1L);
-
-        assertEquals("自定义标题", p.getTitle());
-        assertEquals("自定义简介", p.getDescription());
+    @DisplayName("提交截止后未开启迟交：409 提交已截止")
+    void submitAfterDeadlineRejected() {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.SUBMIT_CLOSED, now.minusMinutes(1), now.plusDays(1), now.plusDays(2), false, 1);
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submitToTask(50L,
+                new SubmitProjectRequest("/tmp/x", null, null, null), 1L));
+        assertEquals(409, ex.getCode());
+        assertTrue(ex.getMessage().contains("提交已截止"));
     }
 
     @Test
-    @DisplayName("权重校验：重复维度 / 越界 / 合计非 100 均 400 并回滚")
-    void importProject_badWeights() throws Exception {
-        Path repo1 = makeGitRepo("dup", "desc");
-        ImportProjectRequest dup = new ImportProjectRequest(repo1.toString(), "t", "d", null, 7L,
-                List.of(new ImportProjectRequest.WeightOverride(11L, 50),
-                        new ImportProjectRequest.WeightOverride(11L, 50)));
-        assertThrows(BusinessException.class, () -> service.importProject(dup, 1L));
-
-        Path repo2 = makeGitRepo("badw", "desc");
-        ImportProjectRequest over = new ImportProjectRequest(repo2.toString(), "t", "d", null, 7L,
-                List.of(new ImportProjectRequest.WeightOverride(11L, 150),
-                        new ImportProjectRequest.WeightOverride(12L, -50)));
-        assertThrows(BusinessException.class, () -> service.importProject(over, 1L));
-
-        Path repo3 = makeGitRepo("sum", "desc");
-        ImportProjectRequest sum = new ImportProjectRequest(repo3.toString(), "t", "d", null, 7L,
-                List.of(new ImportProjectRequest.WeightOverride(11L, 60),
-                        new ImportProjectRequest.WeightOverride(12L, 60)));
-        BusinessException ex = assertThrows(BusinessException.class, () -> service.importProject(sum, 1L));
-        assertTrue(ex.getMessage().contains("合计必须等于 100"));
+    @DisplayName("评分截止后即使 allowLate=true 也不可提交（409）")
+    void lateAfterScoringDeadlineRejected() {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.SCORING, now.minusDays(2), now.minusDays(2), now.minusMinutes(1), true, 1);
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submitToTask(50L,
+                new SubmitProjectRequest("/tmp/x", null, null, null), 1L));
+        assertEquals(409, ex.getCode());
     }
 
     @Test
-    @DisplayName("克隆失败：不存在仓库 → 400 且回滚项目")
-    void importProject_cloneFailRollback() {
-        ImportProjectRequest req = new ImportProjectRequest(
-                "/nonexistent/path/that/does/not/exist.git", "t", "d", null, 7L, null);
-        BusinessException ex = assertThrows(BusinessException.class, () -> service.importProject(req, 1L));
+    @DisplayName("草稿任务不可提交（409）")
+    void draftTaskRejected() {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.DRAFT, now.plusDays(1), now.plusDays(1), now.plusDays(2), false, 1);
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submitToTask(50L,
+                new SubmitProjectRequest("/tmp/x", null, null, null), 1L));
+        assertEquals(409, ex.getCode());
+        assertTrue(ex.getMessage().contains("尚未发布"));
+    }
+
+    @Test
+    @DisplayName("超过任务允许的提交数：409 提示可先删除已有提交")
+    void maxSubmissionsExceeded() {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.PUBLISHED, now.plusDays(1), now.plusDays(1), now.plusDays(2), false, 1);
+        when(projectRepository.countByTaskIdAndPublisherId(50L, 1L)).thenReturn(1L);
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submitToTask(50L,
+                new SubmitProjectRequest("/tmp/x", null, null, null), 1L));
+        assertEquals(409, ex.getCode());
+        assertTrue(ex.getMessage().contains("最多提交 1 个"));
+    }
+
+    @Test
+    @DisplayName("克隆失败：400 且回滚项目")
+    void cloneFailRollback() {
+        LocalDateTime now = LocalDateTime.now();
+        setWindow(TaskStatus.PUBLISHED, now.plusDays(1), now.plusDays(1), now.plusDays(2), false, 1);
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submitToTask(50L,
+                new SubmitProjectRequest("/nonexistent/path/that/does/not/exist.git", "t", "d", null), 1L));
+        assertEquals(400, ex.getCode());
         assertTrue(ex.getMessage().contains("克隆失败"));
         verify(projectRepository).delete(any(Project.class));
     }
 
     @Test
-    @DisplayName("用户不存在 / 模板不存在 → 404 / 400")
-    void importProject_missingRefs() throws Exception {
-        Path repo = makeGitRepo("refs", "desc");
-        ImportProjectRequest req = new ImportProjectRequest(repo.toString(), "t", "d", null, 7L, null);
+    @DisplayName("用户不存在：404")
+    void missingUser404() {
         when(userRepository.findById(1L)).thenReturn(Optional.empty());
-        BusinessException ex = assertThrows(BusinessException.class, () -> service.importProject(req, 1L));
-        assertTrue(ex.getMessage().contains("用户不存在"));
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submitToTask(50L,
+                new SubmitProjectRequest("/tmp/x", null, null, null), 1L));
+        assertEquals(404, ex.getCode());
     }
 
-    /** 建一个本地 git 仓库（含 README 与源文件），作为真实 clone 源 */
     private Path makeGitRepo(String name, String readmeFirstLine) throws Exception {
         Path repo = tempDir.resolve("repos").resolve(name);
         Files.createDirectories(repo);

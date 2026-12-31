@@ -106,9 +106,7 @@ public class ScoreService {
             scoreItemRepository.save(si);
         }
 
-        // v1.27：全员评完即冻结（全体 STUDENT 评委排除归属人均已评分）
-        projectService.finishIfAllJudged(project);
-
+        // v1.32：评分冻结只由任务到达评分截止时间或教师手动关闭触发（不再「全员评完即冻结」）
         return toScoreView(saved);
     }
 
@@ -209,9 +207,7 @@ public class ScoreService {
 
     private String statusText(ProjectStatus status) {
         return switch (status) {
-            case IMPORTED -> "已导入";
-            case IN_REVIEW -> "评测中";
-            case PENDING -> "待评分";
+            case SUBMITTED -> "已提交待评分";
             case SCORING -> "评分中";
             case FINISHED -> "已结束";
         };

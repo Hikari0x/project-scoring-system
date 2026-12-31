@@ -7,13 +7,16 @@ import com.example.scoring.domain.ProjectTemplateItem;
 import com.example.scoring.domain.RunStatus;
 import com.example.scoring.domain.ScoreTemplate;
 import com.example.scoring.domain.ScoreTemplateItem;
+import com.example.scoring.domain.Task;
+import com.example.scoring.domain.TaskStatus;
 import com.example.scoring.domain.User;
+import com.example.scoring.domain.UserRole;
 import com.example.scoring.domain.repository.ProjectRepository;
 import com.example.scoring.domain.repository.ProjectTemplateItemRepository;
 import com.example.scoring.domain.repository.ScoreTemplateItemRepository;
-import com.example.scoring.domain.repository.ScoreTemplateRepository;
+import com.example.scoring.domain.repository.TaskRepository;
 import com.example.scoring.domain.repository.UserRepository;
-import com.example.scoring.dto.ImportProjectRequest;
+import com.example.scoring.dto.SubmitProjectRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,18 +30,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Git 项目导入：clone 到文件系统 data/projects/{id}/workspace，识别技术栈生成启动命令，
- * 从所选评分模板复制维度快照（可微调权重，合计 100%）。
- * 教师调用导入后进入 IMPORTED 等待内部评测；学生提交 clone 成功后直接进入 SCORING
- * （无审核环节，自动设置评分截止时间），归属人始终是调用者（教师或学生），删除权限按此判定。
+ * 学生按任务提交 Git 项目（v1.32 任务制）：
+ * - 提交窗口由所属任务控制：now < submitDeadline 正常提交；截止后仅在任务 allowLate=true
+ *   且未到评分截止时间时允许补交（提交物标记 late=true）；
+ * - 评分模板由任务决定（学生不可自选模板/权重），维度快照从任务模板复制；
+ * - 提交物初始状态跟随任务：任务评分中（迟交）→ SCORING，否则 SUBMITTED（等待统一开评）；
+ * - clone 到 data/projects/{id}/workspace，失败回滚项目与目录。
  */
 @Service
 public class ProjectImportService {
@@ -47,7 +48,8 @@ public class ProjectImportService {
 
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
-    private final ScoreTemplateRepository templateRepository;
+    private final TaskRepository taskRepository;
+    private final TaskService taskService;
     private final ScoreTemplateItemRepository templateItemRepository;
     private final ProjectTemplateItemRepository projectTemplateItemRepository;
     private final DockerfileGenerator dockerfileGenerator;
@@ -55,48 +57,65 @@ public class ProjectImportService {
     @Value("${app.run.data-dir:./data/projects}")
     private String dataDir;
 
-    /** 学生提交即评分：默认评分时长（小时），截止时间 = 提交时刻 + 该时长。 */
-    @Value("${app.scoring.default-duration-hours:168}")
-    private long defaultDurationHours;
-
     public ProjectImportService(ProjectRepository projectRepository,
                                 UserRepository userRepository,
-                                ScoreTemplateRepository templateRepository,
+                                TaskRepository taskRepository,
+                                TaskService taskService,
                                 ScoreTemplateItemRepository templateItemRepository,
                                 ProjectTemplateItemRepository projectTemplateItemRepository,
                                 DockerfileGenerator dockerfileGenerator) {
         this.projectRepository = projectRepository;
         this.userRepository = userRepository;
-        this.templateRepository = templateRepository;
+        this.taskRepository = taskRepository;
+        this.taskService = taskService;
         this.templateItemRepository = templateItemRepository;
         this.projectTemplateItemRepository = projectTemplateItemRepository;
         this.dockerfileGenerator = dockerfileGenerator;
     }
 
-    @Transactional
-    public Project importProject(ImportProjectRequest request, Long userId) {
-        return importProject(request, userId, ProjectStatus.IMPORTED);
-    }
-
     /**
-     * 学生提交项目：与教师导入同流程，归属人为学生；无审核环节，
-     * clone 成功后立即进入 SCORING，截止时间 = now + app.scoring.default-duration-hours。
+     * 学生按任务提交项目：校验任务窗口/提交上限 → clone → 维度快照 → 入库。
      */
     @Transactional
-    public Project submitStudentProject(ImportProjectRequest request, Long studentId) {
-        Project p = importProject(request, studentId, ProjectStatus.SCORING);
-        p.setScoringDeadline(LocalDateTime.now().plusHours(defaultDurationHours));
-        return projectRepository.save(p);
-    }
-
-    private Project importProject(ImportProjectRequest request, Long userId, ProjectStatus initialStatus) {
-        User owner = userRepository.findById(userId)
+    public Project submitToTask(Long taskId, SubmitProjectRequest request, Long studentId) {
+        User owner = userRepository.findById(studentId)
                 .orElseThrow(() -> new BusinessException(404, "用户不存在"));
-        ScoreTemplate template = templateRepository.findById(request.templateId())
-                .orElseThrow(() -> new BusinessException(400, "评分模板不存在"));
+        if (owner.getRole() != UserRole.STUDENT) {
+            throw new BusinessException(403, "仅学生可提交任务项目");
+        }
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new BusinessException(404, "任务不存在"));
+        taskService.advanceIfNeeded(task);
+        LocalDateTime now = LocalDateTime.now();
+
+        if (task.getStatus() == TaskStatus.DRAFT) {
+            throw new BusinessException(409, "任务尚未发布，暂不能提交");
+        }
+        boolean late;
+        if (now.isBefore(task.getSubmitDeadline())) {
+            late = false;
+        } else if (task.isAllowLate()
+                && (task.getStatus() == TaskStatus.SUBMIT_CLOSED || task.getStatus() == TaskStatus.SCORING)
+                && now.isBefore(task.getScoringDeadline())) {
+            late = true;
+        } else {
+            throw new BusinessException(409, "任务提交已截止");
+        }
+
+        long mine = projectRepository.countByTaskIdAndPublisherId(taskId, studentId);
+        if (mine >= task.getMaxSubmissions()) {
+            throw new BusinessException(409,
+                    "该任务最多提交 " + task.getMaxSubmissions() + " 个项目，可先删除已有提交再重新提交");
+        }
+
+        ScoreTemplate template = task.getTemplate();
+        if (template == null) {
+            throw new BusinessException(400, "任务未配置评分模板");
+        }
+        ProjectStatus initialStatus = task.getStatus() == TaskStatus.SCORING
+                ? ProjectStatus.SCORING : ProjectStatus.SUBMITTED;
 
         String repoUrl = request.repoUrl().trim();
-        // 标题/描述选填：标题留空取仓库地址最后一段；描述留空等 clone 后读 README 首段
         String title = isBlank(request.title()) ? repoNameFromUrl(repoUrl) : request.title().trim();
         String description = isBlank(request.description()) ? null : request.description().trim();
 
@@ -105,11 +124,14 @@ public class ProjectImportService {
         project.setDescription(description != null ? description : "");
         project.setRepoUrl(repoUrl);
         project.setStatus(initialStatus);
+        project.setTask(task);
         project.setPublisher(owner);
         project.setTemplate(template);
         project.setRunStatus(RunStatus.NOT_STARTED);
         project.setBuiltin(false);
-        project.setCreatedAt(LocalDateTime.now());
+        project.setCreatedAt(now);
+        project.setSubmittedAt(now);
+        project.setLate(late);
         project = projectRepository.save(project);
 
         Path workspace = Paths.get(dataDir, String.valueOf(project.getId()), "workspace");
@@ -118,41 +140,34 @@ public class ProjectImportService {
         } catch (Exception e) {
             projectRepository.delete(project);
             deleteDirectoryTree(workspace.getParent());
-            log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
+            log.warn("提交失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
             throw new BusinessException(400, "Git 仓库克隆失败：" + e.getMessage());
         }
 
         try {
-            // 空仓库（无任何提交）clone 成功但目录无内容：给出明确报错并回滚
             if (isRepoEmpty(workspace)) {
-                throw new BusinessException(400, "仓库为空（没有任何提交或文件），请先推送代码到仓库后再导入");
+                throw new BusinessException(400, "仓库为空（没有任何提交或文件），请先推送代码到仓库后再提交");
             }
-
-            // 描述未手动填写：尝试读仓库 README 首段文字作为简介
             if (description == null) {
                 String readmeSummary = readReadmeSummary(workspace);
                 project.setDescription(readmeSummary != null ? readmeSummary : "（暂无简介，可查看仓库 README）");
             }
-
             project.setSourcePath(workspace.toAbsolutePath().normalize().toString());
-            // v1.15：Git 导入项目暂不做本地 Linux 容器/Web IDE——在线运行由远程仓库（cnb 云原生）
-            // 承担，本地只负责评分；runCommand 置空使 runnable=false，前端展示"前往远程仓库"跳转。
-            // 技术栈识别逻辑保留在 DockerfileGenerator（内置项目构建仍在用），后续如需恢复仅改此处。
+            // v1.15：Git 提交项目不做本地容器运行，在线运行由远端仓库承担，本地只评分。
             project.setRunCommand(null);
             project.setDemoUrl(isBlank(request.demoUrl()) ? null : request.demoUrl().trim());
-            createSnapshot(project, template, request.weights());
+            createSnapshot(project, template);
             return projectRepository.save(project);
         } catch (BusinessException e) {
-            // 识别/校验失败：H2 回滚后自增 id 会被复用，残留目录会让下次 clone 撞目录名，必须清理
             projectRepository.delete(project);
             deleteDirectoryTree(workspace.getParent());
-            log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
+            log.warn("提交失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
             throw e;
         } catch (Exception e) {
             projectRepository.delete(project);
             deleteDirectoryTree(workspace.getParent());
-            log.warn("导入失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
-            throw new BusinessException(500, "导入失败：" + e.getMessage());
+            log.warn("提交失败，已回滚项目 {}：{}", project.getId(), e.getMessage());
+            throw new BusinessException(500, "提交失败：" + e.getMessage());
         }
     }
 
@@ -236,7 +251,8 @@ public class ProjectImportService {
         return dockerfileGenerator.detectRunCommand(workspace);
     }
 
-    /** clone 后的仓库是否没有任何内容（仅 .git 目录或完全为空）。 */    private boolean isRepoEmpty(Path workspace) {
+    /** clone 后的仓库是否没有任何内容（仅 .git 目录或完全为空）。 */
+    private boolean isRepoEmpty(Path workspace) {
         if (!Files.isDirectory(workspace)) {
             return true;
         }
@@ -247,7 +263,7 @@ public class ProjectImportService {
         }
     }
 
-    /** 递归删除目录树（导入失败回滚时清理工作区；删除失败仅记录日志不影响主流程）。 */
+    /** 递归删除目录树（失败回滚时清理工作区；删除失败仅记录日志不影响主流程）。 */
     private void deleteDirectoryTree(Path dir) {
         if (dir == null || !Files.exists(dir)) {
             return;
@@ -265,43 +281,22 @@ public class ProjectImportService {
         }
     }
 
-    /** 从模板复制维度快照；weights 非空时应用权重覆盖（校验合计 100%）。 */
-    private void createSnapshot(Project project, ScoreTemplate template,
-                                List<ImportProjectRequest.WeightOverride> weights) {
+    /** 从任务模板复制维度快照（权重取模板默认值，模板合计必须 100%）。 */
+    private void createSnapshot(Project project, ScoreTemplate template) {
         List<ScoreTemplateItem> templateItems = templateItemRepository.findByTemplateId(template.getId());
         if (templateItems.isEmpty()) {
             throw new BusinessException(400, "评分模板未配置维度");
         }
-
-        Map<Long, Integer> overrideMap = new HashMap<>();
-        if (weights != null && !weights.isEmpty()) {
-            Set<Long> ids = new HashSet<>();
-            for (ImportProjectRequest.WeightOverride w : weights) {
-                if (!ids.add(w.templateItemId())) {
-                    throw new BusinessException(400, "权重配置存在重复维度");
-                }
-                if (w.weight() == null || w.weight() < 0 || w.weight() > 100) {
-                    throw new BusinessException(400, "权重需在 0~100 之间");
-                }
-                overrideMap.put(w.templateItemId(), w.weight());
-            }
-            int sum = overrideMap.values().stream().mapToInt(Integer::intValue).sum();
-            if (sum != 100) {
-                throw new BusinessException(400, "权重合计必须等于 100%（当前 " + sum + "）");
-            }
-        }
-
         int defaultSum = templateItems.stream().mapToInt(ScoreTemplateItem::getWeight).sum();
         if (defaultSum != 100) {
             throw new BusinessException(500, "模板「" + template.getName() + "」默认权重合计 " + defaultSum + "，请检查数据");
         }
-
         List<ProjectTemplateItem> snapshot = new ArrayList<>();
         for (ScoreTemplateItem t : templateItems) {
             ProjectTemplateItem item = new ProjectTemplateItem();
             item.setProject(project);
             item.setDimensionName(t.getDimensionName());
-            item.setWeight(overrideMap.getOrDefault(t.getId(), t.getWeight()));
+            item.setWeight(t.getWeight());
             snapshot.add(item);
         }
         projectTemplateItemRepository.saveAll(snapshot);

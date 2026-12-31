@@ -26,7 +26,7 @@ class ProjectImportServiceTest {
     // 纯函数测试：仓储依赖用不到，传 null；DockerfileGenerator 无依赖直接 new
     private final DockerfileGenerator generator = new DockerfileGenerator();
     private final ProjectImportService service =
-            new ProjectImportService(null, null, null, null, null, generator);
+            new ProjectImportService(null, null, null, null, null, null, generator);
 
     // ---- repoNameFromUrl：从仓库地址解析项目名 ----
 

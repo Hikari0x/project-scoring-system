@@ -15,8 +15,10 @@ import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 /**
- * 项目表 projects：
- * 元数据（Git 地址、源码路径、启动命令、运行状态、端口）入库，源码放文件系统 data/projects/{id}/workspace。
+ * 项目表 projects（v1.32 起语义为「任务提交物 submission」）：
+ * 学生在教师发布的任务（Task）下提交自己的 Git 仓库，评分模板/时间窗均由任务决定，
+ * 提交物本身只保留代码与运行信息（仓库地址、源码路径、启动命令、运行状态、端口、维度快照）。
+ * 提交物状态跟随任务生命周期：SUBMITTED → SCORING → FINISHED。
  */
 @Entity
 @Table(name = "projects")
@@ -32,7 +34,7 @@ public class Project {
     @Column(nullable = false, length = 2000)
     private String description;
 
-    /** Git 仓库地址（唯一导入来源）；内置项目为 builtin://library-system */
+    /** Git 仓库地址（唯一提交来源）；内置项目为 builtin://library-system */
     @Column(nullable = false, length = 500)
     private String repoUrl;
 
@@ -44,7 +46,12 @@ public class Project {
     @Column(nullable = false, length = 16)
     private ProjectStatus status;
 
-    /** 归属人：添加项目的教师或提交项目的学生（v1.22）；删除权限按此判定 */
+    /** 所属任务（v1.32）；历史遗留项目可为空，仅教师可见 */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "task_id")
+    private Task task;
+
+    /** 归属人：提交项目的学生（内置项目为初始教师） */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "publisher_id")
     private User publisher;
@@ -53,13 +60,6 @@ public class Project {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "template_id")
     private ScoreTemplate template;
-
-    /** 教师内部评测总分（隐藏，不计入 F） */
-    private Double reviewScore;
-
-    /** 教师内部评测意见 */
-    @Column(length = 500)
-    private String reviewNote;
 
     /** 源码工作目录（文件系统路径） */
     @Column(length = 500)
@@ -83,11 +83,15 @@ public class Project {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    /** 关闭评分时间，可空 */
-    private LocalDateTime closedAt;
+    /** 提交时间（学生提交时刻） */
+    private LocalDateTime submittedAt;
 
-    /** 评分截止时间（开启评分时设置，可空；到期自动结束评分） */
-    private LocalDateTime scoringDeadline;
+    /** 是否迟交（提交截止后按 allowLate 补交） */
+    @Column(nullable = false)
+    private boolean late = false;
+
+    /** 关闭评分时间，可空（随任务冻结同步） */
+    private LocalDateTime closedAt;
 
     public Long getId() {
         return id;
@@ -137,6 +141,14 @@ public class Project {
         this.status = status;
     }
 
+    public Task getTask() {
+        return task;
+    }
+
+    public void setTask(Task task) {
+        this.task = task;
+    }
+
     public User getPublisher() {
         return publisher;
     }
@@ -151,22 +163,6 @@ public class Project {
 
     public void setTemplate(ScoreTemplate template) {
         this.template = template;
-    }
-
-    public Double getReviewScore() {
-        return reviewScore;
-    }
-
-    public void setReviewScore(Double reviewScore) {
-        this.reviewScore = reviewScore;
-    }
-
-    public String getReviewNote() {
-        return reviewNote;
-    }
-
-    public void setReviewNote(String reviewNote) {
-        this.reviewNote = reviewNote;
     }
 
     public String getSourcePath() {
@@ -217,19 +213,27 @@ public class Project {
         this.createdAt = createdAt;
     }
 
+    public LocalDateTime getSubmittedAt() {
+        return submittedAt;
+    }
+
+    public void setSubmittedAt(LocalDateTime submittedAt) {
+        this.submittedAt = submittedAt;
+    }
+
+    public boolean isLate() {
+        return late;
+    }
+
+    public void setLate(boolean late) {
+        this.late = late;
+    }
+
     public LocalDateTime getClosedAt() {
         return closedAt;
     }
 
     public void setClosedAt(LocalDateTime closedAt) {
         this.closedAt = closedAt;
-    }
-
-    public LocalDateTime getScoringDeadline() {
-        return scoringDeadline;
-    }
-
-    public void setScoringDeadline(LocalDateTime scoringDeadline) {
-        this.scoringDeadline = scoringDeadline;
     }
 }
